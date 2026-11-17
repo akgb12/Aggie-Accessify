@@ -167,9 +167,10 @@ const WORDING: Record<string, IssueWording> = {
     title: 'This file could not be read as a PDF',
     explanation: 'It may be damaged. Export it to PDF again and upload the new copy.',
   },
-  pdf_already_tagged: {
-    title: 'This PDF is already tagged',
-    explanation: 'Updating tagged PDFs is not available yet. Upload the original PowerPoint, Word or LaTeX file if you have it.',
+  pdf_retagged: {
+    title: 'Tags were rebuilt',
+    explanation:
+      'This PDF was already tagged. Its tags now follow the page, keeping the descriptions its pictures had and what it marked as decoration.',
   },
   reading_order_unclear: {
     title: 'Check the reading order',
