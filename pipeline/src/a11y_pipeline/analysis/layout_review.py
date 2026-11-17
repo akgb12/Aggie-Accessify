@@ -127,6 +127,10 @@ def _apply_role(
 ) -> Outcome:
     model = SAME_TAGGING.get(model, model)
     if model == "table":
+        if code == "formula":
+            # Numbers set in a maths font can be a table; read as plain text until tables are
+            # tagged, rather than as an equation
+            element.semantic_type = "paragraph"
         return "sent_to_review"
     if code in {"figure", "decorative"}:
         if model == "decorative":
@@ -138,7 +142,14 @@ def _apply_role(
             element.accessibility.decorative = False
             element.accessibility.status = "needs_description"
             return "model_applied"
-        # Whether something is drawn as a picture is a fact the rules read from the file
+        if model == "formula" and not element.attrs.get("contains_picture"):
+            # Fraction bars and root signs are drawn as lines, so displayed maths can look like
+            # a drawing; whether lines form an equation is a question of meaning
+            element.semantic_type = "formula"
+            element.subtype = None
+            element.accessibility.status = "done"
+            return "model_applied"
+        # A picture embedded in the page is a fact the rules read from the file
         return "code_kept"
     if model == "decorative":
         words = len(str(element.content.get("text", "")).split())
@@ -147,6 +158,9 @@ def _apply_role(
             return "model_applied"
         return "sent_to_review"
     if model == "figure":
+        return "code_kept"
+    if {code, model} == {"paragraph", "list_item"}:
+        # A bullet or number is drawn in the file, so whether a line has one is read there
         return "code_kept"
     if model == "title":
         _make_heading(element)

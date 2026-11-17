@@ -120,3 +120,76 @@ def test_effort_decides_which_pages_are_reviewed(tmp_path: Path) -> None:
     assert medium["pages_reviewed"] == 1
     _, high, _ = _run(tmp_path / "high", None, effort="high", pages=[PAGE, plain])
     assert high["pages_reviewed"] == 2
+
+
+def _page(elements: list[tuple[str, str, dict]]):
+    # One page of hand-made elements, in reading order: (semantic type, text, attrs)
+    from a11y_pipeline.ir.models import Container, DocumentIR, Element, SourceRef
+
+    container = Container(id="slide_01", kind="slide", rendered_pages=[1])
+    found = {}
+    for index, (semantic, words, attrs) in enumerate(elements, start=1):
+        element_id = f"slide_01/{semantic}_{index:02d}"
+        found[element_id] = Element(
+            id=element_id,
+            semantic_type=semantic,
+            content={"text": words},
+            attrs={"pieces": [index], "font_size": 10.0, **attrs},
+            fingerprint=str(index),
+            source=SourceRef(
+                file="deck.pdf", line_start=1, line_end=1, char_start=0, char_end=0, native_type="t"
+            ),
+        )
+        container.element_ids.append(element_id)
+    document = DocumentIR(
+        document_id="d",
+        source_format="pdf",
+        main_file="deck.pdf",
+        containers=[container],
+        elements=found,
+    )
+    return document, container
+
+
+def _answer(roles: list[str]):
+    from a11y_pipeline.capabilities.base import LayoutReviewOutput
+
+    return LayoutReviewOutput.model_validate(
+        {
+            "blocks": [{"number": n, "role": role} for n, role in enumerate(roles, start=1)],
+            "order": list(range(1, len(roles) + 1)),
+        }
+    )
+
+
+def test_whether_a_line_has_a_bullet_is_read_from_the_file() -> None:
+    from a11y_pipeline.analysis.layout_review import resolve
+
+    document, container = _page([("list_item", "Uses a queue", {"list_id": "l1", "level": 1})])
+    decisions, _ = resolve(document, container, _answer(["paragraph"]))
+    assert decisions[0]["outcome"] == "code_kept"
+    assert document.elements[container.element_ids[0]].semantic_type == "list_item"
+
+
+def test_lines_the_rules_took_for_a_drawing_can_be_an_equation() -> None:
+    from a11y_pipeline.analysis.layout_review import resolve
+
+    document, container = _page(
+        [("figure", "", {"contains_picture": False}), ("figure", "", {"contains_picture": True})]
+    )
+    decisions, _ = resolve(document, container, _answer(["formula", "formula"]))
+    drawn, picture = (document.elements[e] for e in container.element_ids)
+    assert drawn.semantic_type == "formula"
+    # A picture embedded in the page stays a figure
+    assert picture.semantic_type == "figure"
+    assert [d["outcome"] for d in decisions[:2]] == ["model_applied", "code_kept"]
+
+
+def test_numbers_in_a_maths_font_that_form_a_table_are_read_as_text() -> None:
+    from a11y_pipeline.analysis.layout_review import resolve
+
+    document, container = _page([("formula", "0.9 0.1 0.2 0.8", {})])
+    decisions, issues = resolve(document, container, _answer(["table"]))
+    assert document.elements[container.element_ids[0]].semantic_type == "paragraph"
+    assert decisions[0]["outcome"] == "sent_to_review"
+    assert [issue.code for issue in issues] == ["layout_review_disagreement"]
