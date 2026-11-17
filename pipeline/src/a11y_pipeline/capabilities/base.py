@@ -84,3 +84,39 @@ class FigureJudgeOutput(BaseModel):
     invented: list[str] = []
     # Important things the image shows that the description leaves out
     missing: list[str] = []
+
+
+LayoutRole = Literal[
+    "title",
+    "heading",
+    "paragraph",
+    "list_item",
+    "figure",
+    "decorative",
+    "formula",
+    "caption",
+    "table",
+]
+
+
+class LayoutReviewInput(BaseModel):
+    # One page drawn with a numbered box on each block the layout rules found, and what the
+    # rules said about each block
+    element_id: str
+    image_png: bytes
+    blocks: list[dict[str, Any]]
+    order: list[int]
+    title: int | None = None
+
+
+class ReviewedBlock(BaseModel):
+    number: int
+    role: LayoutRole
+
+
+class LayoutReviewOutput(BaseModel):
+    blocks: list[ReviewedBlock]
+    # Every block number in the order the page is read
+    order: list[int]
+    # Groups of figure numbers that are parts of one figure
+    join_figures: list[list[int]] = []

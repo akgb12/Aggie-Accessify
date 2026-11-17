@@ -9,6 +9,7 @@ from a11y_pipeline.bundle.bundle import Bundle
 from a11y_pipeline.capabilities.base import (
     DocumentOutlineOutput,
     FigureJudgeOutput,
+    LayoutReviewOutput,
     QuoteCheckOutput,
     SlideTitleOutput,
     TextInventoryOutput,
@@ -140,6 +141,19 @@ def _model_client(settings: Settings, fresh: bool = False) -> ModelClient:
     return CachedModelClient(client, DiskModelCache(settings.model_cache_dir), reuse=not fresh)
 
 
+def _fake_layout_review(request: ModelRequest) -> ScriptValue:
+    # The fake model cannot see the page, so it agrees with the structure it is shown
+    proposal = json.loads(request.messages[0].text.split("\n", 1)[1])
+    return {
+        "blocks": [
+            {"number": block["number"], "role": block["proposed_role"]}
+            for block in proposal["blocks"]
+        ],
+        "order": proposal["reading_order"],
+        "join_figures": [],
+    }
+
+
 def _fake_outline(request: ModelRequest) -> ScriptValue:
     # A plain rule in place of judgment: the largest candidate lines are top-level headings,
     # the rest one level down; English-looking runs are corrected; the first line is the title
@@ -171,6 +185,8 @@ def _good_fake_response(request: ModelRequest) -> ScriptValue:
         return {"title": f"Overview of {slide}"}
     if request.output_schema is DocumentOutlineOutput:
         return _fake_outline(request)
+    if request.output_schema is LayoutReviewOutput:
+        return _fake_layout_review(request)
     if request.element_id == "slide_04/figure_01":
         return {
             "alt_text": (
