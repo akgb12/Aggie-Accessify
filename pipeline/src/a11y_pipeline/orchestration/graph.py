@@ -22,6 +22,7 @@ from a11y_pipeline.orchestration.nodes import (
     ingest_node,
     preflight_node,
     prepare_repair_node,
+    review_layout_node,
     route_node,
     run_capabilities_node,
     synthesize_node,
@@ -39,6 +40,7 @@ def build_graph():
     graph.add_node("finalize_blocked", finalize_blocked_node)
     graph.add_node("build_ir", build_ir_node)
     graph.add_node("compile_and_map", compile_and_map_node)
+    graph.add_node("review_layout", review_layout_node)
     graph.add_node("build_c0", build_c0_node)
     graph.add_node("analyze_needs", analyze_needs_node)
     graph.add_node("route", route_node)
@@ -57,7 +59,8 @@ def build_graph():
     )
     graph.add_edge("finalize_blocked", END)
     graph.add_edge("build_ir", "compile_and_map")
-    graph.add_edge("compile_and_map", "build_c0")
+    graph.add_edge("compile_and_map", "review_layout")
+    graph.add_edge("review_layout", "build_c0")
     graph.add_edge("build_c0", "analyze_needs")
     graph.add_edge("analyze_needs", "route")
     graph.add_edge("route", "run_capabilities")

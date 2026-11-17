@@ -85,6 +85,7 @@ def _element(
         "page": number,
         "pieces": block.pieces,
         "layout_id": block.id,
+        "font_size": round(block.font_size, 2),
     }
     content: dict[str, object] = {}
     accessibility = Accessibility()

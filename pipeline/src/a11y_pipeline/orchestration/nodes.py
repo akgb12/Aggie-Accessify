@@ -1,6 +1,12 @@
 import hashlib
 
 from a11y_pipeline.adapters import adapter_name_for, get_adapter
+from a11y_pipeline.analysis.layout_review import (
+    pages_to_review,
+    relevel_headings,
+    resolve,
+    review_input,
+)
 from a11y_pipeline.analysis.needs import Task, analyze_needs
 from a11y_pipeline.budget import BudgetExceeded
 from a11y_pipeline.bundle.bundle import Bundle
@@ -13,6 +19,7 @@ from a11y_pipeline.capabilities.base import (
 )
 from a11y_pipeline.capabilities.feedback import repair_problems
 from a11y_pipeline.capabilities.figure_judge import FigureJudgeCapability
+from a11y_pipeline.capabilities.layout_review import LayoutReviewCapability
 from a11y_pipeline.capabilities.quote_check import QuoteCheckCapability
 from a11y_pipeline.capabilities.text_inventory import TextInventoryCapability
 from a11y_pipeline.evaluation.concepts import delivered_description
@@ -28,6 +35,7 @@ from a11y_pipeline.orchestration.effort import (
 from a11y_pipeline.orchestration.selection import accepts_candidate, select_best_candidate
 from a11y_pipeline.orchestration.state import RunState
 from a11y_pipeline.orchestration.stopping import StopContext, decide_stop
+from a11y_pipeline.render.crop import crop_pdf_bbox
 from a11y_pipeline.routing.router import route
 from a11y_pipeline.runs.known_descriptions import (
     EARLIER_DESCRIPTION,
@@ -117,6 +125,77 @@ def _with_earlier_quotes(
                 update={"rendered_text": [*capability_input.rendered_text, *quotes]}
             )
     return updated
+
+
+def review_layout_node(state: RunState) -> dict[str, object]:
+    # A vision model checks the structure the layout rules read, page by page, before any
+    # figure is described, so its calls on decoration and on figures that are one are made
+    # before anything is spent describing them
+    if state.adapter_name != "pdf" or state.model_client is None:
+        return {}
+    if state.base_ir is None or state.original_pdf is None:
+        return {}
+    pages = pages_to_review(state.base_ir, state.effort)
+    if not pages:
+        return {}
+    document = state.base_ir.model_copy(deep=True)
+    capability = LayoutReviewCapability(
+        state.model_client,
+        model=state.config.generator_model,
+        max_tokens=state.config.model_max_output_tokens,
+    )
+    issues = list(state.issues)
+    work = state.telemetry_path.parent / "work" / "review"
+    budget_exhausted = state.budget_exhausted
+    for page in pages:
+        container = next(c for c in document.containers if c.id == page.id)
+        try:
+            output = capability.review(review_input(document, container, state.original_pdf, work))
+        except BudgetExceeded:
+            budget_exhausted = True
+            break
+        if output is None:
+            container.attrs["layout_review"] = {"decisions": [], "failed": True}
+            continue
+        _, found = resolve(document, container, output)
+        issues.extend(found)
+    relevel_headings(document)
+    budget_spent = state.budget_spent
+    if state.budget_controller is not None:
+        budget_spent = state.budget_controller.spent_usd
+    return {
+        "base_ir": document,
+        "issues": issues,
+        "budget_exhausted": budget_exhausted,
+        "budget_spent": budget_spent,
+        "figure_inputs": _inputs_after_review(state, document),
+    }
+
+
+def _inputs_after_review(
+    state: RunState, document: DocumentIR
+) -> dict[str, FigureDescriptionInput]:
+    # A figure the review joined from several is shown to the model as one picture
+    inputs = {
+        element_id: capability_input
+        for element_id, capability_input in state.figure_inputs.items()
+        if element_id in document.elements
+    }
+    for element in document.elements.values():
+        joined = element.attrs.get("joined_ids")
+        if not joined or element.id not in inputs or element.render.bbox is None:
+            continue
+        crop = state.telemetry_path.parent / "crops" / f"{element.id.replace('/', '_')}_joined.png"
+        crop_pdf_bbox(state.original_pdf, element.render.pages[0], element.render.bbox, crop)
+        labels = [str(label) for label in element.attrs.get("labels", [])]
+        inputs[element.id] = inputs[element.id].model_copy(
+            update={
+                "image_png": crop.read_bytes(),
+                "visible_labels": labels if element.subtype == "diagram" else [],
+                "rendered_text": [*inputs[element.id].rendered_text, *labels],
+            }
+        )
+    return inputs
 
 
 def build_c0_node(state: RunState) -> dict[str, object]:

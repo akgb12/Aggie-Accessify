@@ -89,6 +89,9 @@ class _Builder:
                 continue
             if element.semantic_type == "figure" and _decorative(element):
                 continue
+            if element.attrs.get("artifact"):
+                # Text the review found to carry nothing, such as a page number
+                continue
             if element.semantic_type == "list_item":
                 # An item's words are its list body's own content
                 node = self._list_body(element, page, lists)

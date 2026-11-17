@@ -11,8 +11,10 @@ from typing import Any
 from uuid import uuid4
 
 from a11y_pipeline.adapters import get_adapter
+from a11y_pipeline.analysis.layout_review import agreement_statistics
 from a11y_pipeline.capabilities.document_outline import OUTLINE_PROMPT_VERSION
 from a11y_pipeline.capabilities.figure_description import PROMPT_VERSION
+from a11y_pipeline.capabilities.layout_review import REVIEW_PROMPT_VERSION
 from a11y_pipeline.capabilities.quote_check import QUOTE_PROMPT_VERSION
 from a11y_pipeline.capabilities.slide_title import TITLE_PROMPT_VERSION
 from a11y_pipeline.capabilities.text_inventory import INVENTORY_PROMPT_VERSION
@@ -327,10 +329,14 @@ def _materialize_office_run(folder: RunFolder, state: RunState, input_path: Path
             INVENTORY_PROMPT_VERSION,
             QUOTE_PROMPT_VERSION,
             OUTLINE_PROMPT_VERSION,
+            REVIEW_PROMPT_VERSION,
         ],
         pages,
     )
     manifest["outputs"] = outputs
+    if state.adapter_name == "pdf":
+        # How often the layout rules and the vision review agreed, for this run
+        manifest["layout_review"] = agreement_statistics(state.final_ir)
     manifest["outputs_version"] = OUTPUTS_VERSION
     write_manifest(folder.manifest_path, manifest)
     return CompletedRun(folder=folder, state=state, stats=stats)
