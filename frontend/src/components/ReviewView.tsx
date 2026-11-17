@@ -132,6 +132,7 @@ export default function ReviewView({ run, review, projectName, workspace, files,
           run={run}
           projectName={projectName}
           renderEngine={review.render_engine}
+          layoutReview={review.layout_review ?? null}
           outputs={review.outputs}
           updatingOutputs={review.refreshing === true}
           attentionCount={attentionCount}

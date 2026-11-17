@@ -1,6 +1,6 @@
 import { ListFilter, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { containerLabel, containerTitle, elementLabel } from '../format'
+import { containerLabel, containerTitle, elementLabel, readsAsPages } from '../format'
 import { needsAttention, statusGroup, statusLabel } from '../status'
 import type { ElementStatus, Review, ReviewElement } from '../types'
 import { cx } from './classes'
@@ -79,7 +79,7 @@ export default function ElementList({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={review.source_format === 'docx' ? 'Search the document' : 'Search slides'}
+            placeholder={readsAsPages(review) ? 'Search the document' : 'Search slides'}
             className="h-9 w-full rounded-md border border-slate-300 pl-8 pr-3 text-sm placeholder:text-slate-400"
           />
         </label>
@@ -95,7 +95,7 @@ export default function ElementList({
                   scope === value ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-600 hover:bg-slate-100',
                 )}
               >
-                {value === 'page' ? `Page ${pageNumber}` : review.source_format === 'docx' ? 'All pages' : 'All slides'}
+                {value === 'page' ? `Page ${pageNumber}` : readsAsPages(review) ? 'All pages' : 'All slides'}
               </button>
             ))}
           </div>

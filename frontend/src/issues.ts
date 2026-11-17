@@ -142,6 +142,35 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Title is not read first',
     explanation: 'Moving it automatically would change the slide, so reorder it in PowerPoint.',
   },
+  layout_review_disagreement: {
+    title: 'Check this part of the page',
+    explanation:
+      'The layout rules and the vision review read this part differently, and it could not be settled automatically.',
+  },
+  pdf_scanned_pages: {
+    title: 'Some pages are scans',
+    explanation: 'These pages are pictures of text, so they are described as pictures. Run text recognition (OCR) for better results.',
+  },
+  pdf_scanned: {
+    title: 'This PDF is a scan',
+    explanation: 'Its pages are pictures with no text a screen reader can read. Run text recognition (OCR) on it, then upload it again.',
+  },
+  pdf_rotated_pages: {
+    title: 'Some pages are turned sideways',
+    explanation: 'Their reading order is checked less reliably. Check those pages.',
+  },
+  pdf_password: {
+    title: 'This PDF needs a password',
+    explanation: 'Save a copy without the password and upload it.',
+  },
+  pdf_unreadable: {
+    title: 'This file could not be read as a PDF',
+    explanation: 'It may be damaged. Export it to PDF again and upload the new copy.',
+  },
+  pdf_already_tagged: {
+    title: 'This PDF is already tagged',
+    explanation: 'Updating tagged PDFs is not available yet. Upload the original PowerPoint, Word or LaTeX file if you have it.',
+  },
   reading_order_unclear: {
     title: 'Check the reading order',
     explanation:

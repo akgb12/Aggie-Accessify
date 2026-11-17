@@ -64,6 +64,20 @@ export function fileKind(path: string): 'tex' | 'deck' | 'document' | 'pdf' | 'i
   return 'other'
 }
 
+// What a person's file is called while it is being made accessible
+export function materialName(path: string): string {
+  const lower = path.toLowerCase()
+  if (lower.endsWith('.docx')) return 'your document'
+  if (lower.endsWith('.pdf')) return 'your PDF'
+  return 'your slides'
+}
+
+// A Word document, or a PDF of pages rather than slides, is read as pages
+export function readsAsPages(review: { source_format: string; containers: { kind: string }[] }): boolean {
+  if (review.source_format === 'docx') return true
+  return review.source_format === 'pdf' && review.containers[0]?.kind !== 'slide'
+}
+
 export function shortElementId(id: string): string {
   const parts = id.split('/')
   return parts[parts.length - 1] || id

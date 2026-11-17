@@ -207,10 +207,21 @@ export interface ReviewOutput {
   path: string
 }
 
+// How often the layout rules and the vision review agreed on a PDF's structure
+export interface LayoutReviewStats {
+  pages_reviewed: number
+  decisions: number
+  agreed?: number
+  agreement?: number
+  by_kind?: Record<string, { decisions: number; agreed: number; agreement: number }>
+  outcomes?: Record<string, number>
+  most_disagreement_pages?: number[]
+}
+
 export interface Review {
   run_id: string
   render_engine: string | null
-  source_format: 'tex-beamer' | 'pptx' | 'docx'
+  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf'
   outputs: ReviewOutput[]
   containers: ReviewContainer[]
   elements: ReviewElement[]
@@ -219,6 +230,7 @@ export interface Review {
   stop_reason: string
   round_history: unknown[]
   issues: ReviewIssue[]
+  layout_review?: LayoutReviewStats | null
   // True while an older run gains the downloads added since it finished
   refreshing?: boolean
 }

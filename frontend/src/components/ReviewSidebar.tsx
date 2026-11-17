@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/kit/tabs'
+import { readsAsPages } from '../format'
 import type { Review, ReviewElement, ReviewIssue } from '../types'
 import IssueList from './IssueList'
 
@@ -43,7 +44,7 @@ export default function ReviewSidebar({
         className="h-11 w-full shrink-0 rounded-none border-b border-slate-200 bg-white p-0"
       >
         <TabsTrigger value="elements" className={TAB_CLASS}>
-          {review.source_format === 'docx' ? 'Sections' : 'Slides'}
+          {readsAsPages(review) ? 'Pages' : 'Slides'}
         </TabsTrigger>
         <TabsTrigger value="issues" className={TAB_CLASS}>
           Issues
