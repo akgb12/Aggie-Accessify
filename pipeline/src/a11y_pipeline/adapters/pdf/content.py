@@ -36,6 +36,7 @@ class Piece:
     end: int
     bbox: Bbox | None
     font_size: float = 0.0
+    font_name: str = ""
     glyphs: int = 0
     in_text_object: bool = False
     invisible: bool = False
@@ -103,6 +104,8 @@ class _Font:
     # Glyph widths, which decide how far each glyph moves the text position
     def __init__(self, font: Any) -> None:
         subtype = str(font.get("/Subtype", ""))
+        # The font's own name without the subset prefix, as in CMMI10 from ABCDEF+CMMI10
+        self.name = str(font.get("/BaseFont", "")).lstrip("/").split("+")[-1]
         self.two_byte = subtype == "/Type0"
         self.widths: dict[int, float] = {}
         self.default = 0.5
@@ -305,6 +308,7 @@ class _Walker:
             marks,
             True,
             font_size=size,
+            font_name=font.name if font is not None else "",
             glyphs=glyphs,
             invisible=state.render_mode == INVISIBLE_TEXT,
         )
