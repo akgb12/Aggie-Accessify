@@ -230,6 +230,7 @@ def build_review(run: Run) -> dict[str, object]:
         "stop_reason": run.stop_reason,
         "round_history": history,
         "issues": document_issues,
+        "layout_review": manifest.get("layout_review"),
     }
 
 
