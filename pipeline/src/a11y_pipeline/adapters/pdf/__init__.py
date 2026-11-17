@@ -9,6 +9,7 @@ from a11y_pipeline.adapters.base import PreparedDocument, WrittenDocument
 from a11y_pipeline.adapters.context import element_text, figure_context
 from a11y_pipeline.adapters.pdf.content import read_page
 from a11y_pipeline.adapters.pdf.document import build_document
+from a11y_pipeline.adapters.pdf.existing import existing_descriptions, keep_existing
 from a11y_pipeline.adapters.pdf.layout import analyze_document
 from a11y_pipeline.adapters.pdf.preflight import PdfPreflightResult, preflight
 from a11y_pipeline.adapters.pdf.tagging import tag_document
@@ -43,11 +44,14 @@ class PdfAdapter:
         with pikepdf.open(path) as pdf:
             pages = [read_page(page) for page in pdf.pages]
             metadata = _metadata(pdf)
+            described = existing_descriptions(pdf, pages)
         layout = analyze_document(pages, read_words(path, [page.page_box for page in pages]))
         document_id = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
         if isinstance(preflight_result, PdfPreflightResult):
             metadata["route"] = preflight_result.route
-        return build_document(layout, pages, bundle.main_file, document_id, metadata)
+        document = build_document(layout, pages, bundle.main_file, document_id, metadata)
+        keep_existing(document, pages, described)
+        return document
 
     def summarize(self, ir: DocumentIR) -> str:
         lines = [f"{len(ir.containers)} pages"]

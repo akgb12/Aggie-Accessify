@@ -31,17 +31,58 @@ def test_a_pdf_is_the_material_only_when_no_latex_came_with_it(tmp_path: Path) -
     assert "slides.pdf" not in list_main_files(tmp_path)
 
 
-def test_an_already_tagged_pdf_is_stopped_with_a_clear_reason(tmp_path: Path) -> None:
-    path = make_pdf(tmp_path / "tagged.pdf", DECK, size=SLIDE)
-    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
-        pdf.Root.StructTreeRoot = pdf.make_indirect(
-            pikepdf.Dictionary(Type=pikepdf.Name.StructTreeRoot)
-        )
-        pdf.save(path)
-    result = get_adapter("pdf").preflight(Bundle.from_path(tmp_path))
-    assert not result.ok
-    assert result.route == "tagged"
-    assert [issue.code for issue in result.issues] == ["pdf_already_tagged"]
+def _tagged_copy(tmp_path: Path, alt: str | None, decorative: bool = False) -> Path:
+    # The deck tagged once by the update, its figure described or marked decorative
+    from a11y_pipeline.adapters.pdf.tagging import tag_document
+
+    (tmp_path / "plain").mkdir()
+    plain = make_pdf(tmp_path / "plain" / "deck.pdf", DECK, size=SLIDE)
+    adapter = get_adapter("pdf")
+    bundle = Bundle.from_path(plain.parent)
+    document = adapter.build_ir(bundle, adapter.preflight(bundle))
+    figure = next(e for e in document.elements.values() if e.semantic_type == "figure")
+    figure.accessibility.alt_text = alt
+    figure.accessibility.decorative = decorative
+    target = tmp_path / "tagged" / "deck.pdf"
+    tag_document(plain, document, target)
+    return target
+
+
+def _figure(path: Path, known=None):
+    from a11y_pipeline.runs.known_descriptions import restore_known_descriptions
+
+    adapter = get_adapter("pdf")
+    bundle = Bundle.from_path(path.parent)
+    result = adapter.preflight(bundle)
+    document = adapter.build_ir(bundle, result)
+    if known:
+        restore_known_descriptions(document, known)
+    figure = next(e for e in document.elements.values() if e.semantic_type == "figure")
+    return result, figure
+
+
+def test_a_tagged_pdf_is_tagged_again_keeping_its_descriptions(tmp_path: Path) -> None:
+    result, figure = _figure(_tagged_copy(tmp_path, "A professor's own chart of search costs."))
+    assert result.ok and result.route == "tagged"
+    assert [issue.code for issue in result.issues] == ["pdf_retagged"]
+    # The author's description is kept as theirs
+    assert figure.accessibility.alt_text == "A professor's own chart of search costs."
+    assert figure.accessibility.locked
+
+
+def test_a_description_an_earlier_run_wrote_can_be_improved(tmp_path: Path) -> None:
+    from a11y_pipeline.runs.known_descriptions import EARLIER_DESCRIPTION, KnownDescription
+
+    written = "A bar chart of search costs."
+    known = {written: KnownDescription(written, None)}
+    _, figure = _figure(_tagged_copy(tmp_path, written), known)
+    assert figure.attrs[EARLIER_DESCRIPTION]
+    assert not figure.accessibility.locked
+
+
+def test_a_picture_tagged_as_decoration_stays_decorative(tmp_path: Path) -> None:
+    _, figure = _figure(_tagged_copy(tmp_path, None, decorative=True))
+    assert figure.accessibility.decorative and figure.accessibility.locked
 
 
 def test_a_scanned_pdf_with_no_text_is_stopped(tmp_path: Path) -> None:

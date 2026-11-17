@@ -101,19 +101,18 @@ def preflight(bundle: Bundle) -> PdfPreflightResult:
             )
         )
     if tagged:
-        issue = PdfPreflightIssue(
-            "pdf_already_tagged",
-            "critical",
-            "This PDF is already tagged. Updating tagged PDFs is not available yet; upload the "
-            "original PowerPoint, Word or LaTeX file instead if you have it.",
-            name,
-        )
-        return PdfPreflightResult(
-            ok=False, route="tagged", pages=pages, producer=producer, issues=[issue]
+        issues.append(
+            PdfPreflightIssue(
+                "pdf_retagged",
+                "warning",
+                "This PDF was already tagged. Its tags are rebuilt so they follow the page, "
+                "keeping the descriptions its pictures had and what it marked as decoration.",
+                name,
+            )
         )
     return PdfPreflightResult(
         ok=True,
-        route="untagged",
+        route="tagged" if tagged else "untagged",
         pages=pages,
         producer=producer,
         issues=issues,

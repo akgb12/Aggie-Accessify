@@ -27,10 +27,12 @@ class TaggingResult:
 
 
 def tag_document(source: Path, ir: DocumentIR, destination: Path) -> TaggingResult:
-    # Write a tagged copy of an untagged PDF, structured as the document model says
+    # Write a tagged copy of a PDF, structured as the document model says. Tags it already had
+    # are replaced, after what they said about its pictures was read into the model.
     issues: list[Issue] = []
     operations: list[OutputOperation] = []
     with pikepdf.open(source) as pdf:
+        _strip_structure(pdf)
         builder = _Builder(pdf, ir, issues)
         for number, page in enumerate(pdf.pages, start=1):
             container = builder.container_for(number)
@@ -215,6 +217,55 @@ class _Builder:
         self.root.ParentTree = tree.obj
         self.root.ParentTreeNextKey = self.next_key
         self.pdf.Root.StructTreeRoot = self.root
+
+
+def _strip_structure(pdf: pikepdf.Pdf) -> None:
+    # Old tags give way to the rebuilt ones: the old marks around drawn content are removed,
+    # except those that switch optional content on and off, which change what is shown
+    if "/StructTreeRoot" in pdf.Root:
+        del pdf.Root["/StructTreeRoot"]
+    forms: set[tuple[int, int]] = set()
+    for page in pdf.pages:
+        if "/StructParents" in page.obj:
+            del page.obj["/StructParents"]
+        for annotation in page.obj.get("/Annots", []):
+            if isinstance(annotation, Dictionary) and "/StructParent" in annotation:
+                del annotation["/StructParent"]
+        instructions = _without_marks(pikepdf.parse_content_stream(page))
+        page.Contents = pdf.make_stream(pikepdf.unparse_content_stream(instructions))
+        _strip_forms(page.obj.get("/Resources"), forms)
+
+
+def _strip_forms(resources: Any, seen: set[tuple[int, int]]) -> None:
+    if not isinstance(resources, Dictionary):
+        return
+    for xobject in resources.get("/XObject", Dictionary()).values():
+        if str(xobject.get("/Subtype", "")) != "/Form" or xobject.objgen in seen:
+            continue
+        seen.add(xobject.objgen)
+        if "/StructParents" in xobject:
+            del xobject["/StructParents"]
+        instructions = _without_marks(pikepdf.parse_content_stream(xobject))
+        xobject.write(pikepdf.unparse_content_stream(instructions))
+        _strip_forms(xobject.get("/Resources"), seen)
+
+
+def _without_marks(instructions: Any) -> list[Any]:
+    kept: list[Any] = []
+    opened: list[bool] = []
+    for instruction in instructions:
+        operator = str(instruction.operator)
+        if operator in {"BDC", "BMC"}:
+            keep = bool(instruction.operands) and str(instruction.operands[0]) == "/OC"
+            opened.append(keep)
+            if keep:
+                kept.append(instruction)
+        elif operator == "EMC":
+            if opened.pop() if opened else True:
+                kept.append(instruction)
+        else:
+            kept.append(instruction)
+    return kept
 
 
 def _decorative(element: Element) -> bool:
