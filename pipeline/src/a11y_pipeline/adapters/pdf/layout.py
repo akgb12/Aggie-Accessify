@@ -748,10 +748,13 @@ def _assign_heading_levels(pages: list[PageLayout]) -> None:
         reverse=True,
     )
     levels = {size: min(rank + 1, 6) for rank, size in enumerate(sizes)}
+    # A heading is at most one level below the one before it, so no level is skipped
+    previous = 0
     for page in pages:
         for block in page.blocks:
             if block.role == "heading":
-                block.level = levels[round(block.font_size * 2) / 2]
+                block.level = min(levels[round(block.font_size * 2) / 2], previous + 1)
+                previous = block.level
 
 
 def _merge_figures(seeds: list[list[Piece]]) -> list[list[Piece]]:

@@ -1,0 +1,248 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pikepdf
+from pikepdf import Array, Dictionary, Name, String
+
+from a11y_pipeline.adapters.pdf.content import read_page
+from a11y_pipeline.adapters.pptx.writer import decorative_now
+from a11y_pipeline.ir.models import DocumentIR, Element, Issue
+from a11y_pipeline.synthesis.plan import OutputOperation
+
+# Tag a PDF without changing how it looks. Every drawn piece is either real content, wrapped in
+# marked content whose identifier links it to an element of the structure tree, or decoration,
+# wrapped as an artifact so screen readers skip it. Only marking operators are added around
+# the existing drawing instructions; nothing drawn is moved, removed or restyled.
+
+ROLE_TAGS = {"paragraph": "P", "formula": "Formula", "figure": "Figure"}
+# PDF/UA allows heading levels H1 to H6
+MAX_HEADING = 6
+
+
+@dataclass(frozen=True)
+class TaggingResult:
+    issues: list[Issue]
+    operations: list[OutputOperation]
+
+
+def tag_document(source: Path, ir: DocumentIR, destination: Path) -> TaggingResult:
+    # Write a tagged copy of an untagged PDF, structured as the document model says
+    issues: list[Issue] = []
+    operations: list[OutputOperation] = []
+    with pikepdf.open(source) as pdf:
+        builder = _Builder(pdf, ir, issues)
+        for number, page in enumerate(pdf.pages, start=1):
+            container = builder.container_for(number)
+            elements = (
+                [ir.elements[element_id] for element_id in container.element_ids]
+                if container
+                else []
+            )
+            builder.add_page(number, page, elements)
+        builder.finish()
+        _set_metadata(pdf, ir, operations)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        pdf.save(destination)
+    operations.append(
+        OutputOperation(
+            output="tagged_pdf",
+            operation="tag_structure",
+            details={"elements": builder.count, "artifacts": builder.artifacts},
+        )
+    )
+    return TaggingResult(issues=issues, operations=operations)
+
+
+class _Builder:
+    def __init__(self, pdf: pikepdf.Pdf, ir: DocumentIR, issues: list[Issue]) -> None:
+        self.pdf = pdf
+        self.ir = ir
+        self.issues = issues
+        self.root = pdf.make_indirect(Dictionary(Type=Name.StructTreeRoot))
+        self.document = pdf.make_indirect(
+            Dictionary(Type=Name.StructElem, S=Name.Document, P=self.root, K=Array())
+        )
+        self.root.K = Array([self.document])
+        self.parent_tree: list[tuple[int, Any]] = []
+        self.next_key = 0
+        self.count = 0
+        self.artifacts = 0
+        self.by_page = {
+            page: container for container in ir.containers for page in container.rendered_pages[:1]
+        }
+
+    def container_for(self, number: int) -> Any:
+        return self.by_page.get(number)
+
+    def add_page(self, number: int, page: pikepdf.Page, elements: list[Element]) -> None:
+        # Link each element's pieces to a structure element, in reading order, and rewrite the
+        # page's content with every piece marked
+        parents: list[Any] = []
+        owner: dict[int, tuple[str, int]] = {}
+        page_key = self.next_key
+        self.next_key += 1
+        lists: dict[str, list[Any]] = {}
+        for element in elements:
+            pieces = [int(index) for index in element.attrs.get("pieces", [])]
+            if not pieces:
+                continue
+            if element.semantic_type == "figure" and _decorative(element):
+                continue
+            if element.semantic_type == "list_item":
+                # An item's words are its list body's own content
+                node = self._list_body(element, page, lists)
+                self.count += 1
+            else:
+                node = self._node(element, self.document, page)
+            for index in sorted(pieces):
+                if index in owner:
+                    continue
+                owner[index] = (str(node.S), len(parents))
+                node.K.append(len(parents))
+                parents.append(node)
+        self._links(page)
+        page.obj.StructParents = page_key
+        self.parent_tree.append((page_key, Array(parents)))
+        self._mark_content(page, owner)
+
+    def _node(self, element: Element, parent: Any, page: pikepdf.Page) -> Any:
+        role = ROLE_TAGS.get(element.semantic_type, "P")
+        if element.semantic_type == "heading":
+            level = min(max(int(element.attrs.get("level", 1)), 1), MAX_HEADING)
+            role = f"H{level}"
+        node = self._struct(role, parent, page)
+        if element.semantic_type == "figure":
+            node.Alt = String(self._figure_alt(element))
+            if element.render.bbox is not None:
+                node.A = Dictionary(O=Name.Layout, BBox=Array(list(element.render.bbox)))
+        elif element.semantic_type == "formula":
+            node.Alt = String(_formula_alt(element))
+        self.count += 1
+        return node
+
+    def _list_body(self, element: Element, page: pikepdf.Page, lists: dict[str, list[Any]]):
+        # Items of one list share an L; a deeper item nests an L inside the item above it
+        list_id = str(element.attrs.get("list_id") or element.id)
+        level = max(int(element.attrs.get("level", 1)), 1)
+        stack = lists.setdefault(list_id, [])
+        while len(stack) > level:
+            stack.pop()
+        while len(stack) < level:
+            # A nested list belongs in the body of the item above it
+            holder = self.document
+            if stack:
+                items = list(stack[-1].K)
+                holder = items[-1].K[-1] if items else stack[-1]
+            stack.append(self._struct("L", holder, page))
+        item = self._struct("LI", stack[-1], page)
+        return self._struct("LBody", item, page)
+
+    def _struct(self, role: str, parent: Any, page: pikepdf.Page) -> Any:
+        node = self.pdf.make_indirect(
+            Dictionary(Type=Name.StructElem, S=Name("/" + role), P=parent, Pg=page.obj, K=Array())
+        )
+        parent.K.append(node)
+        return node
+
+    def _links(self, page: pikepdf.Page) -> None:
+        # Every link is reachable from the structure, with a description of where it goes
+        for annotation in page.obj.get("/Annots", []):
+            if str(annotation.get("/Subtype", "")) != "/Link":
+                continue
+            link = self._struct("Link", self.document, page)
+            link.K = Array([Dictionary(Type=Name.OBJR, Obj=annotation, Pg=page.obj)])
+            action = annotation.get("/A")
+            target = str(action.get("/URI", "")) if isinstance(action, Dictionary) else ""
+            if not str(annotation.get("/Contents", "")).strip():
+                annotation.Contents = String(target or "Link to another place in this document")
+            annotation.StructParent = self.next_key
+            self.parent_tree.append((self.next_key, link))
+            self.next_key += 1
+        page.obj.Tabs = Name.S
+
+    def _mark_content(self, page: pikepdf.Page, owner: dict[int, tuple[str, int]]) -> None:
+        # Wrap each piece in marked content: its element's tag and identifier, or an artifact
+        instructions = list(pikepdf.parse_content_stream(page))
+        before: dict[int, list[Any]] = {}
+        after: dict[int, list[Any]] = {}
+        for piece in read_page(page).pieces:
+            if piece.index in owner:
+                tag, mcid = owner[piece.index]
+                opening = pikepdf.ContentStreamInstruction(
+                    [Name(tag), Dictionary(MCID=mcid)], pikepdf.Operator("BDC")
+                )
+            else:
+                opening = pikepdf.ContentStreamInstruction([Name.Artifact], pikepdf.Operator("BMC"))
+                self.artifacts += 1
+            before.setdefault(piece.start, []).append(opening)
+            after.setdefault(piece.end, []).insert(
+                0, pikepdf.ContentStreamInstruction([], pikepdf.Operator("EMC"))
+            )
+        rewritten: list[Any] = []
+        for index, instruction in enumerate(instructions):
+            rewritten.extend(before.get(index, []))
+            rewritten.append(instruction)
+            rewritten.extend(after.get(index, []))
+        page.Contents = self.pdf.make_stream(pikepdf.unparse_content_stream(rewritten))
+
+    def _figure_alt(self, element: Element) -> str:
+        alt = " ".join((element.accessibility.alt_text or "").split())
+        extended = " ".join((element.accessibility.extended_description or "").split())
+        if alt:
+            return f"{alt} {extended}".strip()
+        # PDF/UA requires a description; the missing one is reported, not invented
+        self.issues.append(
+            Issue(
+                element_id=element.id,
+                code="alt_missing",
+                severity="error",
+                message="Figure was tagged without a description",
+                details={"status": element.accessibility.status},
+            )
+        )
+        labels = ", ".join(str(label) for label in element.attrs.get("labels", []))
+        page = element.render.pages[0] if element.render.pages else 0
+        return f"Figure on page {page}" + (f" labelled {labels}" if labels else "")
+
+    def finish(self) -> None:
+        tree = pikepdf.NumberTree.new(self.pdf)
+        for key, value in self.parent_tree:
+            tree[key] = value
+        self.root.ParentTree = tree.obj
+        self.root.ParentTreeNextKey = self.next_key
+        self.pdf.Root.StructTreeRoot = self.root
+
+
+def _decorative(element: Element) -> bool:
+    return element.accessibility.decorative or decorative_now(element)
+
+
+def _formula_alt(element: Element) -> str:
+    alt = " ".join((element.accessibility.alt_text or "").split())
+    return alt or " ".join(str(element.content.get("text", "")).split()) or "Formula"
+
+
+def _set_metadata(pdf: pikepdf.Pdf, ir: DocumentIR, operations: list[OutputOperation]) -> None:
+    # A title shown in the window, the document language, and the PDF/UA identification
+    title = ir.metadata.get("title", "").strip() or ir.metadata.get("title_proposed", "").strip()
+    title = title or Path(ir.main_file).stem
+    language = ir.metadata.get("language", "").strip() or "en-US"
+    pdf.Root.MarkInfo = Dictionary(Marked=True)
+    pdf.Root.Lang = String(language)
+    preferences = pdf.Root.get("/ViewerPreferences")
+    if not isinstance(preferences, Dictionary):
+        preferences = Dictionary()
+    preferences.DisplayDocTitle = True
+    pdf.Root.ViewerPreferences = preferences
+    pdf.docinfo["/Title"] = String(title)
+    with pdf.open_metadata(set_pikepdf_as_editor=False) as metadata:
+        metadata["dc:title"] = title
+        metadata["pdfuaid:part"] = "1"
+    operations.append(
+        OutputOperation(
+            output="tagged_pdf",
+            operation="set_document_metadata",
+            details={"title": title, "language": language},
+        )
+    )
