@@ -28,6 +28,7 @@ DOWNLOADABLE_ARTIFACTS = {
     "output/updated_project.zip",
     "output/updated.pptx",
     "output/updated.docx",
+    "output/updated.pdf",
     "output/changes.diff",
     "output/changes.txt",
     "report.html",
@@ -76,15 +77,16 @@ def project_preflight(project: Project, main_file: str | None = None) -> dict[st
 
 
 def _main_file_problem(root: Path, candidates: list[str]) -> dict[str, str] | None:
-    # Explain why no single main file (Beamer source, deck or Word document) can be chosen yet
-    found = (any(root.rglob(f"*{suffix}")) for suffix in (".tex", *OFFICE_SUFFIXES))
+    # Explain why no single main file (Beamer source, deck, Word document or PDF) can be
+    # chosen yet
+    found = (any(root.rglob(f"*{suffix}")) for suffix in (".tex", ".pdf", *OFFICE_SUFFIXES))
     if not any(found):
         return {
             "code": "no_tex_files",
             "message": (
-                "No course materials were found. Upload a PowerPoint (.pptx) deck, a Word "
-                "(.docx) document, or the Beamer (.tex) source of your slides (a .zip of the "
-                "project works best); a PDF alone cannot be remediated."
+                "No course materials were found. Upload a PDF, a PowerPoint (.pptx) deck, a "
+                "Word (.docx) document, or the Beamer (.tex) source of your slides (a .zip of "
+                "the project works best)."
             ),
         }
     if not candidates:
@@ -120,19 +122,21 @@ def _blocked_preflight(problem: dict[str, str], candidates: list[str]) -> dict[s
 
 
 def project_targets(project: Project) -> list[str]:
-    # List what can be made accessible: Beamer sources (read to check), and PowerPoint decks
-    # and Word documents (by name)
+    # List what can be made accessible: Beamer sources (read to check), PowerPoint decks and
+    # Word documents (by name), and PDFs when no LaTeX source came with them
     with scratch_dir("targets") as scratch:
         materialize_project(project, scratch / "bundle", only_suffixes=(".tex",))
         beamer = list_beamer_main_files(scratch / "bundle")
-    decks = [
+    paths = [
         path
         for path in project.files.values_list("path", flat=True)
-        if path.lower().endswith(OFFICE_SUFFIXES)
-        and not PurePosixPath(path).name.startswith("~$")
+        if not PurePosixPath(path).name.startswith("~$")
         and "__MACOSX" not in PurePosixPath(path).parts
     ]
-    return sorted([*beamer, *decks])
+    decks = [path for path in paths if path.lower().endswith(OFFICE_SUFFIXES)]
+    has_tex = any(path.lower().endswith(".tex") for path in paths)
+    pdfs = [] if has_tex else [path for path in paths if path.lower().endswith(".pdf")]
+    return sorted([*beamer, *decks, *pdfs])
 
 
 def artifact_key(run: Run, relative_path: str) -> str:

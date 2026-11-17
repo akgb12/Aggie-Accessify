@@ -31,6 +31,7 @@ REFRESH_INPUTS = [
     "manifest.json",
     "output/updated.pptx",
     "output/updated.docx",
+    "output/updated.pdf",
     "output/changes.diff",
 ]
 
