@@ -37,7 +37,8 @@ from a11y_pipeline.synthesis.tagger import tag_pdf
 RUN_ID_PATTERN = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}$")
 
 # Formats returned as the updated file itself plus a tagged PDF made from it
-OFFICE_ADAPTERS = {"pptx", "docx"}
+# Formats whose run returns the updated file itself, with its pages rendered from the original
+OFFICE_ADAPTERS = {"pptx", "docx", "pdf"}
 
 
 @dataclass(frozen=True)
@@ -298,13 +299,20 @@ def _materialize_office_run(folder: RunFolder, state: RunState, input_path: Path
     combined_issues = _combined_issues(state, selected, [*written.issues, *pdf_issues])
     state.issues = combined_issues
     state.final_ir.issues = combined_issues
+    pdf_checks = None
+    text_similarity = 100.0 if written.pixel_check.identical else 0.0
+    if state.adapter_name == "pdf" and state.original_pdf is not None:
+        # A PDF's update is itself a tagged PDF, so it is checked as one
+        pdf_checks = check_pdf(updated, None)
+        text_similarity = _pdf_text_similarity(state.original_pdf, updated)
     stats = build_report_stats(
         state.final_ir,
         selected,
         folder.telemetry_path,
         state.stop_reason or "unknown",
+        pdf_checks=pdf_checks,
         pixel_check=written.pixel_check,
-        text_similarity=100.0 if written.pixel_check.identical else 0.0,
+        text_similarity=text_similarity,
         issues=combined_issues,
     )
     write_run_snapshots(folder, state)

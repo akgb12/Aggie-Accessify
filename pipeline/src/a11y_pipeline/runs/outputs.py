@@ -25,6 +25,9 @@ def write_office_outputs(output_dir: Path) -> tuple[list[dict[str, str]], list[I
     updated = _updated_file(output_dir)
     if updated is None:
         return [], []
+    if updated.suffix.lower() == ".pdf":
+        # The updated PDF is itself the tagged PDF
+        return office_outputs(".pdf"), []
     issues: list[Issue] = []
     pdf = output_dir / "tagged.pdf"
     if not pdf.is_file():
@@ -33,7 +36,7 @@ def write_office_outputs(output_dir: Path) -> tuple[list[dict[str, str]], list[I
 
 
 def _updated_file(output_dir: Path) -> Path | None:
-    for name in ("updated.pptx", "updated.docx"):
+    for name in ("updated.pptx", "updated.docx", "updated.pdf"):
         if (output_dir / name).is_file():
             return output_dir / name
     return None
@@ -56,6 +59,7 @@ def refresh_run_outputs(root: Path) -> bool:
 OFFICE_LABELS = {
     ".pptx": "Accessible PowerPoint (.pptx)",
     ".docx": "Accessible Word document (.docx)",
+    ".pdf": "Accessible PDF (.pdf)",
 }
 
 

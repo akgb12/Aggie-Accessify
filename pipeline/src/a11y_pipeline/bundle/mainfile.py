@@ -94,6 +94,29 @@ def is_office_main_file(path: Path) -> bool:
     )
 
 
+PDF_SUFFIX = ".pdf"
+
+
+def is_pdf_main_file(path: Path) -> bool:
+    # A PDF handed in as the material itself starts with the PDF header
+    if path.suffix.lower() != PDF_SUFFIX or not path.is_file():
+        return False
+    with path.open("rb") as source:
+        return source.read(1024).lstrip().startswith(b"%PDF-")
+
+
+def list_pdf_main_files(root: Path) -> list[str]:
+    # PDFs are the material only when no LaTeX source came with them; beside a .tex file a
+    # PDF is a figure or the compiled slides
+    if any(path.is_file() for path in root.rglob("*.tex")):
+        return []
+    return [
+        path.relative_to(root).as_posix()
+        for path in sorted(root.rglob("*"))
+        if "__MACOSX" not in path.parts and is_pdf_main_file(path)
+    ]
+
+
 def _validated_override(root: Path, main_file: str) -> str:
     # Validate an explicitly selected main source
     root_resolved = root.resolve()
@@ -106,6 +129,9 @@ def _validated_override(root: Path, main_file: str) -> str:
     if suffix in OFFICE_SUFFIXES:
         if not is_office_main_file(candidate):
             raise MainFileNotFoundError(f"File is not a {OFFICE_NAMES[suffix]}: {main_file}")
+    elif suffix == PDF_SUFFIX:
+        if not is_pdf_main_file(candidate):
+            raise MainFileNotFoundError(f"File is not a PDF: {main_file}")
     elif not is_beamer_main_file(candidate):
         raise MainFileNotFoundError(f"File is not a Beamer main file: {main_file}")
     return candidate.relative_to(root_resolved).as_posix()
@@ -130,12 +156,14 @@ def list_office_main_files(root: Path) -> list[str]:
 
 
 def list_main_files(root: Path) -> list[str]:
-    # Every translatable entry point: Beamer sources, PowerPoint decks and Word documents
-    return sorted([*list_beamer_main_files(root), *list_office_main_files(root)])
+    # Every translatable entry point: Beamer sources, PowerPoint decks, Word documents and PDFs
+    return sorted(
+        [*list_beamer_main_files(root), *list_office_main_files(root), *list_pdf_main_files(root)]
+    )
 
 
 def find_main_file(root: Path, main_file: str | None = None) -> str:
-    # Find the only entry point (Beamer source, PowerPoint deck or Word document) in a bundle
+    # Find the only entry point (Beamer source, PowerPoint deck, Word document or PDF) in a bundle
     if not root.is_dir():
         raise MainFileNotFoundError(f"Bundle root is not a directory: {root}")
     if main_file is not None:
@@ -143,7 +171,9 @@ def find_main_file(root: Path, main_file: str | None = None) -> str:
 
     candidates = list_main_files(root)
     if not candidates:
-        raise MainFileNotFoundError("No Beamer main file, PowerPoint deck or Word document found")
+        raise MainFileNotFoundError(
+            "No Beamer main file, PowerPoint deck, Word document or PDF found"
+        )
     if len(candidates) > 1:
         names = ", ".join(candidates)
         raise MultipleMainFilesError(f"Several main files found: {names}")

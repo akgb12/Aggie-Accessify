@@ -55,11 +55,17 @@ def build_document(
             if block.id == page_layout.title_id:
                 container.title_element_id = element.id
         containers.append(container)
+    headings = [
+        element.content.get("text", "")
+        for element in elements.values()
+        if element.semantic_type == "heading" and element.attrs.get("level") == 1
+    ]
+    proposed = {"title_proposed": " ".join(str(headings[0]).split())} if headings else {}
     return DocumentIR(
         document_id=document_id,
         source_format="pdf",
         main_file=main_file,
-        metadata={**metadata, "page_count": str(len(pages))},
+        metadata={**metadata, **proposed, "page_count": str(len(pages))},
         containers=containers,
         elements=elements,
     )
