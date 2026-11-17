@@ -12,6 +12,10 @@ from a11y_pipeline.ir.models import DocumentIR
 
 # A described figure and one of ours are the same when this much of the smaller one overlaps
 SAME_FIGURE_OVERLAP = 0.5
+# A picture smaller than this share of the page, or at least the larger share, is decoration
+# when a tagged file says so
+ORNAMENT_SHARE = 0.05
+BACKGROUND_SHARE = 0.85
 
 
 def existing_descriptions(
@@ -64,10 +68,14 @@ def keep_existing(
             if index in by_index and by_index[index].kind != "text"
         ]
         if drawn and all(piece.tag == "/Artifact" for piece in drawn):
-            element.accessibility.decorative = True
-            element.accessibility.status = "done"
-            element.accessibility.locked = True
-            continue
+            if _ornament_sized(element.render.bbox, pages[number - 1].page_box):
+                element.accessibility.decorative = True
+                element.accessibility.status = "done"
+                element.accessibility.locked = True
+                continue
+            # A large picture marked as decoration was often marked so by a tool, not a
+            # person; it is described, and the description step can still call it decorative
+            element.attrs["was_marked_decorative"] = True
         if element.render.bbox is None:
             continue
         match = next(
@@ -86,6 +94,15 @@ def keep_existing(
         element.accessibility.alt_text = match
         element.accessibility.status = "done"
         element.accessibility.locked = True
+
+
+def _ornament_sized(box: Bbox | None, page_box: Bbox) -> bool:
+    # Small marks and full-page backgrounds are decoration whoever tagged them
+    if box is None:
+        return True
+    page = max(1.0, (page_box[2] - page_box[0]) * (page_box[3] - page_box[1]))
+    share = (box[2] - box[0]) * (box[3] - box[1]) / page
+    return share < ORNAMENT_SHARE or share >= BACKGROUND_SHARE
 
 
 def _overlap(first: Bbox, second: Bbox) -> float:

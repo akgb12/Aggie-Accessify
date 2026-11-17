@@ -31,12 +31,14 @@ def test_a_pdf_is_the_material_only_when_no_latex_came_with_it(tmp_path: Path) -
     assert "slides.pdf" not in list_main_files(tmp_path)
 
 
-def _tagged_copy(tmp_path: Path, alt: str | None, decorative: bool = False) -> Path:
+def _tagged_copy(
+    tmp_path: Path, alt: str | None, decorative: bool = False, deck: list[str] = DECK
+) -> Path:
     # The deck tagged once by the update, its figure described or marked decorative
     from a11y_pipeline.adapters.pdf.tagging import tag_document
 
     (tmp_path / "plain").mkdir()
-    plain = make_pdf(tmp_path / "plain" / "deck.pdf", DECK, size=SLIDE)
+    plain = make_pdf(tmp_path / "plain" / "deck.pdf", deck, size=SLIDE)
     adapter = get_adapter("pdf")
     bundle = Bundle.from_path(plain.parent)
     document = adapter.build_ir(bundle, adapter.preflight(bundle))
@@ -80,9 +82,18 @@ def test_a_description_an_earlier_run_wrote_can_be_improved(tmp_path: Path) -> N
     assert not figure.accessibility.locked
 
 
-def test_a_picture_tagged_as_decoration_stays_decorative(tmp_path: Path) -> None:
-    _, figure = _figure(_tagged_copy(tmp_path, None, decorative=True))
+def test_a_small_mark_tagged_as_decoration_stays_decorative(tmp_path: Path) -> None:
+    logo = [DECK[0] + picture(600, 420, 100, 80)]
+    _, figure = _figure(_tagged_copy(tmp_path, None, decorative=True, deck=logo))
     assert figure.accessibility.decorative and figure.accessibility.locked
+
+
+def test_a_large_picture_tagged_as_decoration_is_described(tmp_path: Path) -> None:
+    # Tools often mark every picture as decoration; a large one is likely to matter
+    _, figure = _figure(_tagged_copy(tmp_path, None, decorative=True))
+    assert not figure.accessibility.decorative
+    assert figure.accessibility.status == "needs_description"
+    assert figure.attrs["was_marked_decorative"]
 
 
 def test_a_scanned_pdf_with_no_text_is_stopped(tmp_path: Path) -> None:
