@@ -10,7 +10,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pikepdf
+
 from a11y_pipeline.adapters import get_adapter
+from a11y_pipeline.adapters.pdf.fonts import add_unicode_maps
 from a11y_pipeline.analysis.layout_review import agreement_statistics
 from a11y_pipeline.capabilities.document_outline import OUTLINE_PROMPT_VERSION
 from a11y_pipeline.capabilities.figure_description import PROMPT_VERSION
@@ -306,7 +309,7 @@ def _materialize_office_run(folder: RunFolder, state: RunState, input_path: Path
     if state.adapter_name == "pdf" and state.original_pdf is not None:
         # A PDF's update is itself a tagged PDF, so it is checked as one
         pdf_checks = check_pdf(updated, None)
-        text_similarity = _pdf_text_similarity(state.original_pdf, updated)
+        text_similarity = _pdf_text_similarity(_mapped_copy(state.original_pdf), updated)
     stats = build_report_stats(
         state.final_ir,
         selected,
@@ -425,6 +428,16 @@ def _write_operations(
         encoding="utf-8",
     )
     return path
+
+
+def _mapped_copy(original_pdf: Path) -> Path:
+    # The original with the same font maps the update adds, so text a map now reads correctly
+    # (a summation sign rather than an "X") is not counted as changed
+    mapped = original_pdf.with_name(f"{original_pdf.stem}_mapped.pdf")
+    with pikepdf.open(original_pdf) as pdf:
+        add_unicode_maps(pdf)
+        pdf.save(mapped)
+    return mapped
 
 
 def _pdf_text_similarity(original_pdf: Path, tagged_pdf: Path) -> float:

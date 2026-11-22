@@ -6,6 +6,7 @@ import pikepdf
 from pikepdf import Array, Dictionary, Name, String
 
 from a11y_pipeline.adapters.pdf.content import read_page
+from a11y_pipeline.adapters.pdf.fonts import add_unicode_maps
 from a11y_pipeline.adapters.pptx.writer import decorative_now
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
 from a11y_pipeline.synthesis.plan import OutputOperation
@@ -44,6 +45,15 @@ def tag_document(source: Path, ir: DocumentIR, destination: Path) -> TaggingResu
             builder.add_page(number, page, elements)
         builder.finish()
         _set_metadata(pdf, ir, operations)
+        mapped = add_unicode_maps(pdf)
+        if mapped:
+            operations.append(
+                OutputOperation(
+                    output="tagged_pdf",
+                    operation="map_font_text",
+                    details={"fonts": mapped},
+                )
+            )
         destination.parent.mkdir(parents=True, exist_ok=True)
         pdf.save(destination)
     operations.append(
