@@ -112,3 +112,32 @@ def test_a_figure_without_a_description_is_reported_not_made_up(tmp_path: Path) 
     assert [issue.code for issue in result.issues] == ["alt_missing"]
     with pikepdf.open(tmp_path / "tagged.pdf") as pdf:
         assert str(pdf.Root.StructTreeRoot.K[0].K[-1].Alt) == "Figure on page 1"
+
+
+def test_repairs_pdf_ua_asks_for_change_nothing_drawn(tmp_path: Path) -> None:
+    source, document = _document(tmp_path)
+    with pikepdf.open(source, allow_overwriting_input=True) as pdf:
+        # An unnamed optional content setting, a font character list, and a comment
+        pdf.Root.OCProperties = pikepdf.Dictionary(
+            OCGs=pikepdf.Array(), D=pikepdf.Dictionary(Order=pikepdf.Array())
+        )
+        pdf.make_indirect(
+            pikepdf.Dictionary(Type=pikepdf.Name.FontDescriptor, CIDSet=pdf.make_stream(b"\xff"))
+        )
+        comment = pikepdf.Dictionary(
+            Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Text, Rect=[10, 10, 30, 30]
+        )
+        pdf.pages[0].obj.Annots = pdf.make_indirect(pikepdf.Array([pdf.make_indirect(comment)]))
+        pdf.save(source)
+    target = tmp_path / "tagged.pdf"
+    tag_document(source, document, target)
+    with pikepdf.open(target) as pdf:
+        assert str(pdf.Root.OCProperties.D.Name) == "Default"
+        assert not any(
+            isinstance(item, pikepdf.Dictionary) and "/CIDSet" in item for item in pdf.objects
+        )
+        annotation = pdf.pages[0].obj.Annots[0]
+        assert str(annotation.Contents) == "Text annotation"
+        assert "/StructParent" in annotation
+        assert (1, "Annot") in _tree(pdf)
+    assert compare_pdf_pixels(source, target).identical

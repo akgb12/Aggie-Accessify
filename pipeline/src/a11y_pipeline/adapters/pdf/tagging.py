@@ -16,6 +16,9 @@ from a11y_pipeline.synthesis.plan import OutputOperation
 # wrapped as an artifact so screen readers skip it. Only marking operators are added around
 # the existing drawing instructions; nothing drawn is moved, removed or restyled.
 
+# Annotations PDF/UA does not ask to be tagged: form fields are tagged as forms, and pop-ups
+# belong to the annotation they open from
+UNTAGGED_ANNOTATIONS = {"/Widget", "/PrinterMark", "/Popup", "/TrapNet"}
 ROLE_TAGS = {"paragraph": "P", "formula": "Formula", "figure": "Figure"}
 # PDF/UA allows heading levels H1 to H6
 MAX_HEADING = 6
@@ -45,6 +48,7 @@ def tag_document(source: Path, ir: DocumentIR, destination: Path) -> TaggingResu
             builder.add_page(number, page, elements)
         builder.finish()
         _set_metadata(pdf, ir, operations)
+        _tidy(pdf)
         mapped = add_unicode_maps(pdf)
         if mapped:
             operations.append(
@@ -171,9 +175,15 @@ class _Builder:
         return node
 
     def _links(self, page: pikepdf.Page) -> None:
-        # Every link is reachable from the structure, with a description of where it goes
+        # Every link is reachable from the structure, with a description of where it goes;
+        # every other visible annotation, such as a comment, is too, under an Annot
         for annotation in page.obj.get("/Annots", []):
-            if str(annotation.get("/Subtype", "")) != "/Link":
+            if not isinstance(annotation, Dictionary):
+                continue
+            subtype = str(annotation.get("/Subtype", ""))
+            if subtype != "/Link":
+                if subtype not in UNTAGGED_ANNOTATIONS and not _hidden(annotation):
+                    self._annotation(annotation, page)
                 continue
             link = self._struct("Link", self.document, page)
             link.K = Array([Dictionary(Type=Name.OBJR, Obj=annotation, Pg=page.obj)])
@@ -185,6 +195,16 @@ class _Builder:
             self.parent_tree.append((self.next_key, link))
             self.next_key += 1
         page.obj.Tabs = Name.S
+
+    def _annotation(self, annotation: Dictionary, page: pikepdf.Page) -> None:
+        node = self._struct("Annot", self.document, page)
+        node.K = Array([Dictionary(Type=Name.OBJR, Obj=annotation, Pg=page.obj)])
+        if not str(annotation.get("/Contents", "")).strip():
+            kind = str(annotation.get("/Subtype", "/Annotation"))[1:]
+            annotation.Contents = String(f"{kind} annotation")
+        annotation.StructParent = self.next_key
+        self.parent_tree.append((self.next_key, node))
+        self.next_key += 1
 
     def _mark_content(self, page: pikepdf.Page, owner: dict[int, tuple[str, int]]) -> None:
         # Wrap each piece in marked content: its element's tag and identifier, or an artifact
@@ -239,6 +259,22 @@ class _Builder:
         self.pdf.Root.StructTreeRoot = self.root
 
 
+def _tidy(pdf: pikepdf.Pdf) -> None:
+    # Small repairs PDF/UA asks for that change nothing drawn: each optional content setting
+    # has a name, and a font's list of the characters it holds, which PDF 2.0 retired and
+    # which is often out of date, is dropped
+    settings = pdf.Root.get("/OCProperties")
+    if isinstance(settings, Dictionary):
+        configs = [settings.get("/D"), *settings.get("/Configs", Array())]
+        for number, config in enumerate(configs, start=1):
+            if isinstance(config, Dictionary) and not str(config.get("/Name", "")).strip():
+                config.Name = String("Default" if number == 1 else f"Setting {number}")
+    for item in pdf.objects:
+        if isinstance(item, Dictionary) and item.get("/Type") == Name.FontDescriptor:
+            if "/CIDSet" in item:
+                del item["/CIDSet"]
+
+
 def _strip_structure(pdf: pikepdf.Pdf) -> None:
     # Old tags give way to the rebuilt ones: the old marks around drawn content are removed,
     # except those that switch optional content on and off, which change what is shown
@@ -286,6 +322,10 @@ def _without_marks(instructions: Any) -> list[Any]:
         else:
             kept.append(instruction)
     return kept
+
+
+def _hidden(annotation: Dictionary) -> bool:
+    return bool(int(annotation.get("/F", 0)) & 2)
 
 
 def _decorative(element: Element) -> bool:
