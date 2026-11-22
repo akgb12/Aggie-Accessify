@@ -115,10 +115,11 @@ export default function Inspector({
 
       {showAlt && (
         <section>
-          <Heading>Alt text</Heading>
+          {/* An equation's alternative is how a screen reader reads it aloud */}
+          <Heading>{element.type === 'formula' ? 'Read aloud as' : 'Alt text'}</Heading>
           <textarea
             readOnly
-            aria-label="Alt text"
+            aria-label={element.type === 'formula' ? 'Read aloud as' : 'Alt text'}
             value={element.alt ?? ''}
             placeholder="No alt text yet"
             rows={4}

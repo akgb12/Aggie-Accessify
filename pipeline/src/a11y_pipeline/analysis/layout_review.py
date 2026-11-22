@@ -131,6 +131,7 @@ def _apply_role(
             # Numbers set in a maths font can be a table; read as plain text until tables are
             # tagged, rather than as an equation
             element.semantic_type = "paragraph"
+            element.accessibility.status = "done"
         return "sent_to_review"
     if code in {"figure", "decorative"}:
         if model == "decorative":
@@ -147,7 +148,7 @@ def _apply_role(
             # a drawing; whether lines form an equation is a question of meaning
             element.semantic_type = "formula"
             element.subtype = None
-            element.accessibility.status = "done"
+            element.accessibility.status = "needs_description"
             return "model_applied"
         # A picture embedded in the page is a fact the rules read from the file
         return "code_kept"
@@ -176,6 +177,8 @@ def _apply_role(
             container.title_element_id = None
         element.semantic_type = model  # type: ignore[assignment]
         element.accessibility.role = None
+        # A formula is read aloud from its picture; other text is read as it is stored
+        element.accessibility.status = "needs_description" if model == "formula" else "done"
         if model == "list_item":
             element.attrs.setdefault("list_id", f"review-{container.id}")
             element.attrs.setdefault("level", 1)
@@ -185,6 +188,7 @@ def _apply_role(
 
 def _make_heading(element: Element) -> None:
     element.semantic_type = "heading"
+    element.accessibility.status = "done"
     element.attrs.setdefault("level", 1)
 
 

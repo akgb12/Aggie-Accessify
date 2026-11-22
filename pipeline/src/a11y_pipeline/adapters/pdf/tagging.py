@@ -123,6 +123,16 @@ class _Builder:
                 node.A = Dictionary(O=Name.Layout, BBox=Array(list(element.render.bbox)))
         elif element.semantic_type == "formula":
             node.Alt = String(_formula_alt(element))
+            if not (element.accessibility.alt_text or "").strip():
+                self.issues.append(
+                    Issue(
+                        element_id=element.id,
+                        code="formula_read_as_stored",
+                        severity="warning",
+                        message="Formula is read from the text the PDF stores for it",
+                        details={"status": element.accessibility.status},
+                    )
+                )
         self.count += 1
         return node
 

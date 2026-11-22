@@ -39,6 +39,12 @@ class SlideTitleOutput(BaseModel):
     title: str
 
 
+class FormulaDescriptionOutput(BaseModel):
+    # The formula as drawn, and how it is read aloud
+    latex: str
+    spoken: str
+
+
 class OutlineHeading(BaseModel):
     id: str
     # 1 to 6 for a heading; 0 for a line that is not one

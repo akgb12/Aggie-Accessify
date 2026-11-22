@@ -105,6 +105,9 @@ def _element(
         elif block.role == "list_item":
             attrs["list_id"] = block.list_id
             attrs["level"] = block.level
+        elif block.role == "formula":
+            # The stored text has a formula's symbols out of order; it is read from its picture
+            accessibility = Accessibility(status="needs_description")
     return Element(
         id=element_id,
         semantic_type=semantic,

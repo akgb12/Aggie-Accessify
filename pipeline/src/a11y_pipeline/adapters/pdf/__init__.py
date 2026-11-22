@@ -21,7 +21,7 @@ from a11y_pipeline.capabilities.base import FigureDescriptionInput
 from a11y_pipeline.evaluation.concepts import build_figure_concepts
 from a11y_pipeline.evaluation.verapdf import run_verapdf
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
-from a11y_pipeline.render.crop import crop_pdf_bbox
+from a11y_pipeline.render.crop import crop_pdf_bbox, crop_pdf_boxes
 from a11y_pipeline.render.ocr import ocr_words
 from a11y_pipeline.render.pixeldiff import compare_pdf_pixels
 
@@ -31,6 +31,8 @@ __all__ = ["PdfAdapter"]
 MIN_OCR_WORDS = 5
 # On a page of a document, the text this many blocks before and after a figure is its context
 NEARBY_BLOCKS = 2
+# Formulas are small and dense, so they are shown sharper than figures
+FORMULA_DPI = 300
 
 
 class PdfAdapter:
@@ -115,6 +117,7 @@ class PdfAdapter:
                 rendered_text=drawn,
                 other_titles=_neighbour_titles(ir, element.render.pages[0]),
             )
+        figure_inputs.update(formula_inputs(ir, original, run_root / "crops"))
         return PreparedDocument(
             ir=ir, figure_inputs=figure_inputs, original_pdf=original, marked_pdf=None
         )
@@ -178,17 +181,63 @@ def _metadata(pdf: pikepdf.Pdf) -> dict[str, str]:
     return metadata
 
 
+def formula_inputs(
+    ir: DocumentIR, original: Path, crops: Path, skip: set[str] | None = None
+) -> dict[str, FigureDescriptionInput]:
+    # What the model sees for each formula to read aloud: a sharp crop of it, the text the PDF
+    # stores for it, and the blocks around it
+    wanted: dict[int, list[Element]] = {}
+    for element in ir.elements.values():
+        if (
+            element.semantic_type != "formula"
+            or element.accessibility.status != "needs_description"
+            or element.accessibility.locked
+            or element.id in (skip or set())
+            or not element.render.pages
+            or element.render.bbox is None
+        ):
+            continue
+        wanted.setdefault(element.render.pages[0], []).append(element)
+    inputs: dict[str, FigureDescriptionInput] = {}
+    for page, elements in sorted(wanted.items()):
+        paths = {e.id: crops / f"{e.id.replace('/', '_')}.png" for e in elements}
+        crop_pdf_boxes(
+            original,
+            page,
+            [(e.render.bbox, paths[e.id]) for e in elements if e.render.bbox is not None],
+            dpi=FORMULA_DPI,
+        )
+        for element in elements:
+            title, _ = figure_context(ir, element)
+            inputs[element.id] = FigureDescriptionInput(
+                element_id=element.id,
+                subtype="formula",
+                image_png=paths[element.id].read_bytes(),
+                source_code=None,
+                visible_labels=[],
+                slide_title=title,
+                nearby_text=_around(ir, element),
+                rendered_text=[element_text(element) or ""],
+            )
+    return inputs
+
+
+def _around(ir: DocumentIR, element: Element) -> list[str]:
+    container = next(c for c in ir.containers if element.id in c.element_ids)
+    order = container.element_ids
+    at = order.index(element.id)
+    around = order[max(0, at - NEARBY_BLOCKS) : at] + order[at + 1 : at + 1 + NEARBY_BLOCKS]
+    texts = [element_text(ir.elements[element_id]) for element_id in around]
+    return [text for text in texts if text]
+
+
 def _context(ir: DocumentIR, figure: Element) -> tuple[str | None, list[str]]:
     # On a slide, everything else on it; on a page of a document, the text just around it
     title, nearby = figure_context(ir, figure)
     container = next(c for c in ir.containers if figure.id in c.element_ids)
     if container.kind == "slide":
         return title, nearby
-    order = container.element_ids
-    at = order.index(figure.id)
-    around = order[max(0, at - NEARBY_BLOCKS) : at] + order[at + 1 : at + 1 + NEARBY_BLOCKS]
-    texts = [element_text(ir.elements[element_id]) for element_id in around]
-    return title, [text for text in texts if text]
+    return title, _around(ir, figure)
 
 
 def _neighbour_titles(ir: DocumentIR, number: int) -> list[str]:

@@ -1,6 +1,7 @@
 import hashlib
 
 from a11y_pipeline.adapters import adapter_name_for, get_adapter
+from a11y_pipeline.adapters.pdf import formula_inputs
 from a11y_pipeline.analysis.layout_review import (
     pages_to_review,
     relevel_headings,
@@ -181,6 +182,10 @@ def _inputs_after_review(
         for element_id, capability_input in state.figure_inputs.items()
         if element_id in document.elements
     }
+    # An equation the review found among what the rules read as a drawing or text is read
+    # aloud like the others
+    crops = state.telemetry_path.parent / "crops"
+    inputs.update(formula_inputs(document, state.original_pdf, crops, skip=set(inputs)))
     for element in document.elements.values():
         joined = element.attrs.get("joined_ids")
         if not joined or element.id not in inputs or element.render.bbox is None:
@@ -292,6 +297,8 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
     budget_exhausted = state.budget_exhausted
     figure_inputs = dict(state.figure_inputs)
     base_ir = state.base_ir
+    # A formula repeated on later pages, as each step of a slide redraws it, is read once
+    formulas_read: dict[str, CapabilityResult] = {}
     for routed in state.routed_tasks:
         element_id = routed.task.element_id
         if state.current_round == 0 and element_id == state.seed_weak_element_id:
@@ -329,6 +336,13 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
                 )
                 figure_inputs[element_id] = capability_input
                 base_ir = _text_now_checkable(base_ir, element_id)
+        formula_key = None
+        if routed.task.capability == "formula_description":
+            formula_key = _formula_key(capability_input)
+            earlier = formulas_read.get(formula_key)
+            if earlier is not None:
+                results.append(_reused_result(earlier, element_id))
+                continue
         capability = routed.capability(
             state.model_client,
             model=state.config.generator_model,
@@ -344,6 +358,8 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
             budget_exhausted = True
             break
         results.append(_append_history_patch(state, result, element_id))
+        if formula_key is not None:
+            formulas_read[formula_key] = result
         if routed.task.capability == "figure_description":
             try:
                 confirmed = _confirm_quotes(state, base_ir, capability_input, result)
@@ -365,6 +381,24 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
         "figure_inputs": figure_inputs,
         "base_ir": base_ir,
     }
+
+
+def _formula_key(capability_input: FigureDescriptionInput) -> str:
+    digest = hashlib.sha256(capability_input.image_png)
+    digest.update("\0".join(capability_input.rendered_text).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _reused_result(result: CapabilityResult, element_id: str) -> CapabilityResult:
+    # The same reading for an identical formula, at no further cost
+    return CapabilityResult(
+        patches=[
+            patch.model_copy(update={"element_id": element_id})
+            for patch in result.patches
+            if patch.path != "history"
+        ],
+        history=None,
+    )
 
 
 def _transcribe_picture(

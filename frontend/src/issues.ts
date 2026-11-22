@@ -53,6 +53,11 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Equation has no readable text',
     explanation: 'A screen reader cannot read this equation aloud yet.',
   },
+  formula_read_as_stored: {
+    title: 'Equation read from its stored text',
+    explanation:
+      'It could not be read from the page, so a screen reader reads the text the PDF stores, which can be out of order. Check it.',
+  },
   visual_change: {
     title: 'The page looked different after tagging',
     explanation: 'Adding accessibility tags moved something on this page, so the change was blocked.',

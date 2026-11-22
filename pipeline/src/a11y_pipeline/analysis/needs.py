@@ -14,6 +14,8 @@ class Task(BaseModel):
 def analyze_needs(document: DocumentIR) -> list[Task]:
     # Find elements that need semantic model work
     tasks: list[Task] = []
+    # Figures come first, so a run that runs out of budget has described them
+    formulas: list[Task] = []
     for element in document.elements.values():
         accessibility = element.accessibility
         if element.semantic_type == "heading" and element.attrs.get("added_title"):
@@ -36,11 +38,20 @@ def analyze_needs(document: DocumentIR) -> list[Task]:
                     )
                 )
             continue
-        if element.semantic_type != "figure":
+        if element.semantic_type not in {"figure", "formula"}:
             continue
         if accessibility.status != "needs_description":
             continue
         if accessibility.locked:
+            continue
+        if element.semantic_type == "formula":
+            formulas.append(
+                Task(
+                    element_id=element.id,
+                    capability="formula_description",
+                    reason="Formula needs reading aloud",
+                )
+            )
             continue
         tasks.append(
             Task(
@@ -49,4 +60,4 @@ def analyze_needs(document: DocumentIR) -> list[Task]:
                 reason="Figure needs an accessibility description",
             )
         )
-    return tasks
+    return tasks + formulas

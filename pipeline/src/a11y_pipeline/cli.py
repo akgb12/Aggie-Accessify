@@ -9,6 +9,7 @@ from a11y_pipeline.bundle.bundle import Bundle
 from a11y_pipeline.capabilities.base import (
     DocumentOutlineOutput,
     FigureJudgeOutput,
+    FormulaDescriptionOutput,
     LayoutReviewOutput,
     QuoteCheckOutput,
     SlideTitleOutput,
@@ -187,6 +188,10 @@ def _good_fake_response(request: ModelRequest) -> ScriptValue:
         return _fake_outline(request)
     if request.output_schema is LayoutReviewOutput:
         return _fake_layout_review(request)
+    if request.output_schema is FormulaDescriptionOutput:
+        # The fake model cannot see, so it reads out the text the PDF stores
+        drawn = json.loads(request.messages[0].text.split("\n")[1])["drawn_text"]
+        return {"latex": drawn, "spoken": drawn or "formula"}
     if request.element_id == "slide_04/figure_01":
         return {
             "alt_text": (
