@@ -21,6 +21,7 @@ SEMANTIC: dict[str, SemanticType] = {
     "list_item": "list_item",
     "figure": "figure",
     "formula": "formula",
+    "table": "table",
 }
 
 
@@ -105,6 +106,10 @@ def _element(
         elif block.role == "list_item":
             attrs["list_id"] = block.list_id
             attrs["level"] = block.level
+        elif block.role == "table":
+            # Each cell's runs of text, as (piece, first string, last string) of a TJ array
+            attrs["cells"] = [[[list(ref) for ref in cell] for cell in row] for row in block.cells]
+            attrs["header_rows"] = block.header_rows
         elif block.role == "formula":
             # The stored text has a formula's symbols out of order; it is read from its picture
             accessibility = Accessibility(status="needs_description")

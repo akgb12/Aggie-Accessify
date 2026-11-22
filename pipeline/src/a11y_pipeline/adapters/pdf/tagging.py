@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pikepdf
-from pikepdf import Array, Dictionary, Name, String
+from pikepdf import Array, Dictionary, Name, Operator, String
 
 from a11y_pipeline.adapters.pdf.content import read_page
 from a11y_pipeline.adapters.pdf.fonts import add_unicode_maps
@@ -96,6 +96,8 @@ class _Builder:
         # page's content with every piece marked
         parents: list[Any] = []
         owner: dict[int, tuple[str, int]] = {}
+        # Runs split between table cells: piece -> (first string, last string, tag, id)
+        parts: dict[int, list[tuple[int, int, str, int]]] = {}
         page_key = self.next_key
         self.next_key += 1
         lists: dict[str, list[Any]] = {}
@@ -107,6 +109,9 @@ class _Builder:
                 continue
             if element.attrs.get("artifact"):
                 # Text the review found to carry nothing, such as a page number
+                continue
+            if element.semantic_type == "table" and element.attrs.get("cells"):
+                self._table(element, page, owner, parts, parents)
                 continue
             if element.semantic_type == "list_item":
                 # An item's words are its list body's own content
@@ -123,7 +128,38 @@ class _Builder:
         self._links(page)
         page.obj.StructParents = page_key
         self.parent_tree.append((page_key, Array(parents)))
-        self._mark_content(page, owner)
+        self._mark_content(page, owner, parts)
+
+    def _table(
+        self,
+        element: Element,
+        page: pikepdf.Page,
+        owner: dict[int, tuple[str, int]],
+        parts: dict[int, list[tuple[int, int, str, int]]],
+        parents: list[Any],
+    ) -> None:
+        # Rows of header and data cells; a header cell names the column below it
+        table = self._struct("Table", self.document, page)
+        header_rows = int(element.attrs.get("header_rows", 0))
+        for number, row in enumerate(element.attrs["cells"]):
+            line = self._struct("TR", table, page)
+            for cell in row:
+                role = "TH" if number < header_rows else "TD"
+                node = self._struct(role, line, page)
+                if role == "TH":
+                    node.A = Dictionary(O=Name.Table, Scope=Name.Column)
+                for piece, first, last in cell:
+                    if first == 0 and last == -1:
+                        if piece in owner or piece in parts:
+                            continue
+                        owner[piece] = ("/" + role, len(parents))
+                    elif piece not in owner:
+                        parts.setdefault(piece, []).append((first, last, "/" + role, len(parents)))
+                    else:
+                        continue
+                    node.K.append(len(parents))
+                    parents.append(node)
+        self.count += 1
 
     def _node(self, element: Element, parent: Any, page: pikepdf.Page) -> Any:
         role = ROLE_TAGS.get(element.semantic_type, "P")
@@ -206,12 +242,27 @@ class _Builder:
         self.parent_tree.append((self.next_key, node))
         self.next_key += 1
 
-    def _mark_content(self, page: pikepdf.Page, owner: dict[int, tuple[str, int]]) -> None:
-        # Wrap each piece in marked content: its element's tag and identifier, or an artifact
+    def _mark_content(
+        self,
+        page: pikepdf.Page,
+        owner: dict[int, tuple[str, int]],
+        parts: dict[int, list[tuple[int, int, str, int]]],
+    ) -> None:
+        # Wrap each piece in marked content: its element's tag and identifier, or an artifact.
+        # A run split between table cells becomes one TJ per cell, each wrapped as its cell;
+        # TJ moves on from where the last string ended, so the page draws exactly as before.
         instructions = list(pikepdf.parse_content_stream(page))
         before: dict[int, list[Any]] = {}
         after: dict[int, list[Any]] = {}
+        replaced: dict[int, list[Any]] = {}
         for piece in read_page(page).pieces:
+            split = _split_run(instructions, piece.start, piece.end, parts.get(piece.index))
+            if split is not None:
+                replaced[piece.start] = split
+                continue
+            if piece.index not in owner and piece.index in parts:
+                first = min(parts[piece.index])
+                owner[piece.index] = (first[2], first[3])
             if piece.index in owner:
                 tag, mcid = owner[piece.index]
                 opening = pikepdf.ContentStreamInstruction(
@@ -227,7 +278,7 @@ class _Builder:
         rewritten: list[Any] = []
         for index, instruction in enumerate(instructions):
             rewritten.extend(before.get(index, []))
-            rewritten.append(instruction)
+            rewritten.extend(replaced.get(index, [instruction]))
             rewritten.extend(after.get(index, []))
         page.Contents = self.pdf.make_stream(pikepdf.unparse_content_stream(rewritten))
 
@@ -322,6 +373,33 @@ def _without_marks(instructions: Any) -> list[Any]:
         else:
             kept.append(instruction)
     return kept
+
+
+def _split_run(
+    instructions: list[Any], start: int, end: int, parts: list[tuple[int, int, str, int]] | None
+) -> list[Any] | None:
+    # The TJ at start rewritten as one marked TJ per part, when the parts cover its array
+    # from first string to last without a gap; None leaves it whole
+    if not parts or start != end or str(instructions[start].operator) != "TJ":
+        return None
+    array = list(instructions[start].operands[0])
+    ordered = sorted(parts)
+    expected = 0
+    for first, last, _, _ in ordered:
+        if first != expected:
+            return None
+        expected = len(array) if last == -1 else last + 1
+    if expected != len(array):
+        return None
+    rewritten: list[Any] = []
+    for first, last, tag, mcid in ordered:
+        piece = array[first : len(array) if last == -1 else last + 1]
+        rewritten += [
+            pikepdf.ContentStreamInstruction([Name(tag), Dictionary(MCID=mcid)], Operator("BDC")),
+            pikepdf.ContentStreamInstruction([Array(piece)], Operator("TJ")),
+            pikepdf.ContentStreamInstruction([], Operator("EMC")),
+        ]
+    return rewritten
 
 
 def _hidden(annotation: Dictionary) -> bool:

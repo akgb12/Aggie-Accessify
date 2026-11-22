@@ -270,6 +270,12 @@ def _write_changes(ir: DocumentIR, diff_path: Path) -> None:
                     )
             elif element.semantic_type == "formula" and element.accessibility.alt_text:
                 lines.append(f"+ page {page}: formula read as: {element.accessibility.alt_text}")
+            elif element.semantic_type == "table" and element.attrs.get("cells"):
+                cells = element.attrs["cells"]
+                headed = " with a header row" if element.attrs.get("header_rows") else ""
+                lines.append(
+                    f"+ page {page}: table of {len(cells)} rows and {len(cells[0])} columns{headed}"
+                )
         lists = {
             element.attrs.get("list_id")
             for element_id in container.element_ids

@@ -193,3 +193,27 @@ def test_numbers_in_a_maths_font_that_form_a_table_are_read_as_text() -> None:
     assert document.elements[container.element_ids[0]].semantic_type == "paragraph"
     assert decisions[0]["outcome"] == "sent_to_review"
     assert [issue.code for issue in issues] == ["layout_review_disagreement"]
+
+
+def test_a_table_the_rules_found_from_its_rules_and_columns_is_kept() -> None:
+    from a11y_pipeline.analysis.layout_review import resolve
+
+    cells = [[[[1, 0, -1]], [[1, 2, -1]]]]
+    document, container = _page([("table", "hot | 0.4", {"cells": cells, "header_rows": 0})])
+    decisions, issues = resolve(document, container, _answer(["paragraph"]))
+    assert document.elements[container.element_ids[0]].semantic_type == "table"
+    assert decisions[0]["outcome"] == "code_kept"
+    assert issues == []
+
+
+def test_a_formula_found_by_the_review_is_read_aloud_and_text_it_unmakes_is_not() -> None:
+    from a11y_pipeline.analysis.layout_review import resolve
+
+    document, container = _page(
+        [("paragraph", "y = wx + b", {}), ("formula", "Results follow", {})]
+    )
+    document.elements[container.element_ids[1]].accessibility.status = "needs_description"
+    resolve(document, container, _answer(["formula", "paragraph"]))
+    found, text = (document.elements[e] for e in container.element_ids)
+    assert (found.semantic_type, found.accessibility.status) == ("formula", "needs_description")
+    assert (text.semantic_type, text.accessibility.status) == ("paragraph", "done")

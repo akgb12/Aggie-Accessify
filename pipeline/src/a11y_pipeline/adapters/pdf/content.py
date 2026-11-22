@@ -44,6 +44,9 @@ class Piece:
     # The innermost marked content the piece is drawn in, as the PDF's tag and identifier
     tag: str | None = None
     mcid: int | None = None
+    # For text shown by TJ, where each of its strings is drawn: (position in the array, left,
+    # right), so a run that spans table cells can be split between them
+    spans: tuple[tuple[int, float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -274,15 +277,17 @@ class _Walker:
         items = operands[-1]
         parts = list(items) if isinstance(items, pikepdf.Array) else [items]
         points: list[tuple[float, float]] = []
+        spans: list[tuple[int, float, float]] = []
         glyphs = 0
         font = state.font
         scale = state.size * state.horizontal
-        for part in parts:
+        for position, part in enumerate(parts):
             if not isinstance(part, pikepdf.String):
                 text.matrix = multiply((1, 0, 0, 1, -float(part) / 1000 * scale, 0), text.matrix)
                 continue
             if font is None:
                 continue
+            drawn = len(points)
             for code in font.codes(bytes(part)):
                 rendering = multiply(
                     (scale, 0, 0, state.size, 0, state.rise), multiply(text.matrix, state.ctm)
@@ -295,6 +300,9 @@ class _Walker:
                 advance = (width * state.size + state.char_space + space) * state.horizontal
                 text.matrix = multiply((1, 0, 0, 1, advance, 0), text.matrix)
                 glyphs += 1
+            if operator == "TJ" and len(points) > drawn:
+                xs = [x for x, _ in points[drawn:]]
+                spans.append((position, min(xs), max(xs)))
         if not points:
             return text
         rendering = multiply(text.matrix, state.ctm)
@@ -311,6 +319,7 @@ class _Walker:
             font_name=font.name if font is not None else "",
             glyphs=glyphs,
             invisible=state.render_mode == INVISIBLE_TEXT,
+            spans=tuple(spans),
         )
         return text
 

@@ -126,6 +126,9 @@ def _apply_role(
     ir: DocumentIR, container: Container, element: Element, code: str, model: str
 ) -> Outcome:
     model = SAME_TAGGING.get(model, model)
+    if code == "table":
+        # A table's rules and columns are drawn in the file, so the rules keep it
+        return "code_kept"
     if model == "table":
         if code == "formula":
             # Numbers set in a maths font can be a table; read as plain text until tables are

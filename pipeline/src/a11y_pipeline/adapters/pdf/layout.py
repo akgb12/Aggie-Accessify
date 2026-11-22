@@ -11,7 +11,7 @@ from a11y_pipeline.analysis.reading_order import Unit, plan_reading_order
 # pictures and drawings are figures, and in what order it all reads. No model is involved;
 # where a rule is not sure, the page records why, so a reviewer can look at those pages first.
 
-Role = Literal["heading", "paragraph", "list_item", "figure", "formula"]
+Role = Literal["heading", "paragraph", "list_item", "figure", "formula", "table"]
 
 # Text repeated in the same place on this share of pages, near the top or bottom, is a running
 # header, footer or page number
@@ -41,6 +41,12 @@ SCRIPT_MAX_GLYPHS = 8
 # Cells of a table row are further apart than this share of the font size; words in prose are
 # about a third of it
 CELL_GAP = 0.9
+# A table is ruled by horizontal lines at least this many body sizes wide; its columns are
+# separated by gaps of at least this share of the body size, where no word crosses
+TABLE_RULE_WIDTH = 3.0
+COLUMN_GAP = 0.8
+# Most of a table's cells hold something
+TABLE_FILLED_SHARE = 0.5
 # A figure holding more words than this is a framed text region, not a labelled picture
 LABEL_MAX_WORDS = 30
 MATH_FONT = re.compile(
@@ -49,6 +55,8 @@ MATH_FONT = re.compile(
     r"PXMI|PXSY|FDSYMBOL)",
     re.IGNORECASE,
 )
+# Computer Modern's upright roman, which TeX uses inside maths
+UPRIGHT_MATH = re.compile(r"^(CMR\d|LMROMAN\d+-REGULAR)", re.IGNORECASE)
 BULLET = re.compile(r"^[•▪▫◦–—‣▶►■□○·*\-]$")
 LONE_LABEL = re.compile(r"^(\d{1,2}|[a-zA-Z])$")
 NUMBERED = re.compile(r"^(\(?\d{1,2}[.)]|\(?[a-z][.)]|\(?[ivx]{1,4}[.)])$", re.IGNORECASE)
@@ -61,6 +69,7 @@ ID_PREFIX: dict[str, str] = {
     "list_item": "li",
     "figure": "fig",
     "formula": "eq",
+    "table": "tbl",
 }
 
 
@@ -84,6 +93,9 @@ class Block:
     # The words drawn on a figure, which its description should agree with
     labels: list[str] = field(default_factory=list)
     stored: int = 0
+    # A table's pieces, cell by cell in rows, and how many of its first rows are headers
+    cells: list[list[list[tuple[int, int, int]]]] = field(default_factory=list)
+    header_rows: int = 0
 
 
 @dataclass
@@ -123,8 +135,11 @@ def analyze_document(pages: list[PageContent], words: list[list[Word]]) -> Docum
     body = _body_size(pages)
     repeated = _repeated_pieces(pages, assigned)
     slides = _looks_like_slides(pages)
+    upright = _upright_math(pages)
     layouts = [
-        _analyze_page(number, page, assigned[number - 1], repeated[number - 1], body, slides)
+        _analyze_page(
+            number, page, assigned[number - 1], repeated[number - 1], body, slides, upright
+        )
         for number, page in enumerate(pages, start=1)
     ]
     _assign_heading_levels(layouts)
@@ -138,6 +153,7 @@ def _analyze_page(
     repeated: set[int],
     body: float,
     slides: bool,
+    upright: re.Pattern[str] | None = None,
 ) -> PageLayout:
     area = _area(page.page_box)
     artifacts: set[int] = set(repeated)
@@ -177,6 +193,7 @@ def _analyze_page(
         and 0 < len(words.get(piece.index, [])) <= 3
     ]
     connectors: list[list[Piece]] = []
+    grids: list[Bbox] = []
     for cluster in _clusters(paths, 2.0):
         box = _union([piece.bbox for piece in cluster])
         share = _area(box) / area
@@ -185,6 +202,7 @@ def _analyze_page(
             artifacts.update(piece.index for piece in cluster)
             if _is_ruled_grid(cluster):
                 reasons.append("table")
+                grids.append(box)
         elif len(cluster) >= DIAGRAM_MIN_PATHS and FIGURE_MIN_SHARE <= share < BACKGROUND_SHARE:
             if _is_frame(cluster, box, text_pieces):
                 # A box drawn behind text, as a coloured block on a slide, is decoration
@@ -254,15 +272,19 @@ def _analyze_page(
                 stored=min(piece.index for piece in members),
             )
         )
-    lines = _lines(loose, words, page.page_box)
+    lines = _lines(loose, words, page.page_box, upright)
     # Text with no readable words, such as a slide's navigation symbols, says nothing aloud
     for line in [line for line in lines if not line.words]:
         artifacts.update(piece.index for piece in line.pieces)
         lines.remove(line)
     used_markers = _attach_markers(lines, markers)
     artifacts.update(piece.index for piece in markers if piece.index not in used_markers)
-    if _looks_tabular([word for line in lines for word in line.words], body):
+    tables, lines = _tables(number, lines, words, _rules(paths, body), grids, body)
+    blocks.extend(tables)
+    if not tables and _looks_tabular([word for line in lines for word in line.words], body):
         reasons.append("table")
+    elif tables:
+        reasons = [reason for reason in reasons if reason != "table"]
     borderline: set[str] = set()
     blocks.extend(_join_formula_parts(_text_blocks(number, lines, body, reasons, borderline)))
     title_id = _slide_title(blocks, page, body, slides)
@@ -301,6 +323,22 @@ def _assign_words(page: PageContent, words: list[Word]) -> dict[int, list[Word]]
         holder = min(inside, key=lambda piece: _area(piece.bbox))
         found.setdefault(holder.index, []).append(word)
     return found
+
+
+def _upright_math(pages: list[PageContent]) -> re.Pattern[str] | None:
+    # TeX sets the letters, digits and brackets of maths upright in Computer Modern Roman. When
+    # the text itself is set in a sans serif, as Beamer's is, those upright glyphs are maths too
+    families: Counter[str] = Counter()
+    for page in pages:
+        for piece in page.pieces:
+            if piece.kind == "text" and not piece.invisible:
+                families[re.sub(r"\d+$", "", piece.font_name.upper())] += piece.glyphs
+    if not families:
+        return None
+    main = families.most_common(1)[0][0]
+    if main.startswith("CMSS") or main.startswith("LMSANS"):
+        return UPRIGHT_MATH
+    return None
 
 
 def _body_size(pages: list[PageContent]) -> float:
@@ -367,7 +405,12 @@ def _repeated_pieces(
     return found
 
 
-def _lines(pieces: list[Piece], words: dict[int, list[Word]], page_box: Bbox) -> list[_Line]:
+def _lines(
+    pieces: list[Piece],
+    words: dict[int, list[Word]],
+    page_box: Bbox,
+    upright: re.Pattern[str] | None = None,
+) -> list[_Line]:
     # Runs side by side on one baseline band form a line. A superscript or subscript overlaps
     # the band, so it joins its line instead of starting one of its own.
     lines: list[list[Piece]] = []
@@ -387,7 +430,11 @@ def _lines(pieces: list[Piece], words: dict[int, list[Word]], page_box: Bbox) ->
         line.sort(key=lambda p: p.bbox[0])
         main = max(line, key=lambda p: p.glyphs)
         glyphs = sum(p.glyphs for p in line) or 1
-        math = sum(p.glyphs for p in line if MATH_FONT.match(p.font_name))
+        math = sum(
+            p.glyphs
+            for p in line
+            if MATH_FONT.match(p.font_name) or (upright and upright.match(p.font_name))
+        )
         line_words = [word for p in line for word in words.get(p.index, [])]
         line_words.sort(key=lambda word: word.bbox[0])
         box = _union([p.bbox for p in line])
@@ -438,6 +485,214 @@ def _join_scripts(lines: list[list[Piece]]) -> list[list[Piece]]:
 def _main_size(line: list[Piece]) -> float:
     # The size of the run with the most glyphs, so a large bullet does not count as the text
     return max(line, key=lambda piece: piece.glyphs).font_size
+
+
+def _rules(paths: list[Piece], body: float) -> list[Bbox]:
+    # Thin horizontal lines wide enough to rule a table
+    return [
+        piece.bbox
+        for piece in paths
+        if piece.bbox is not None
+        and piece.bbox[3] - piece.bbox[1] < 2.5
+        and piece.bbox[2] - piece.bbox[0] >= TABLE_RULE_WIDTH * body
+    ]
+
+
+def _tables(
+    number: int,
+    lines: list[_Line],
+    words: dict[int, list[Word]],
+    rules: list[Bbox],
+    grids: list[Bbox],
+    body: float,
+) -> tuple[list[Block], list[_Line]]:
+    # Text between horizontal rules of one width, as booktabs draws, or inside a ruled grid,
+    # whose words fall into columns, is a table. Lines it takes are no longer read as text.
+    blocks: list[Block] = []
+    remaining = list(lines)
+    for region, inner in [*_ruled_regions(rules, lines), *((grid, []) for grid in grids)]:
+        inside = [line for line in remaining if _contains(region, *_centre(line.bbox), 2.0)]
+        table = _table(inside, words, inner, body)
+        if table is None:
+            continue
+        cells, texts, header_rows = table
+        pieces = sorted({ref[0] for row in cells for cell in row for ref in cell})
+        blocks.append(
+            Block(
+                id=f"p{number}-{ID_PREFIX['table']}{len(blocks) + 1}",
+                role="table",
+                pieces=pieces,
+                bbox=_union([line.bbox for line in inside]),
+                text="\n".join(" | ".join(row) for row in texts),
+                font_size=max(line.size for line in inside),
+                stored=min(pieces),
+                cells=cells,
+                header_rows=header_rows,
+            )
+        )
+        remaining = [line for line in remaining if line not in inside]
+    return blocks, remaining
+
+
+def _ruled_regions(rules: list[Bbox], lines: list[_Line]) -> list[tuple[Bbox, list[float]]]:
+    # Rules of the same width stacked with text between them; a gap with no text between two
+    # rules ends one table and starts the next. Returns each region and the heights of the
+    # rules inside it.
+    groups: list[list[Bbox]] = []
+    for rule in sorted(rules, key=lambda box: -box[3]):
+        for group in groups:
+            if abs(group[0][0] - rule[0]) <= 4 and abs(group[0][2] - rule[2]) <= 4:
+                group.append(rule)
+                break
+        else:
+            groups.append([rule])
+    regions: list[tuple[Bbox, list[float]]] = []
+    for group in groups:
+        run: list[Bbox] = [group[0]]
+        for upper, lower in zip(group, group[1:], strict=False):
+            between = [
+                line
+                for line in lines
+                if upper[0] - 2 <= _centre(line.bbox)[0] <= upper[2] + 2
+                and lower[3] < _centre(line.bbox)[1] < upper[1]
+            ]
+            if between:
+                run.append(lower)
+                continue
+            if len(run) >= 2:
+                regions.append(_rule_region(run))
+            run = [lower]
+        if len(run) >= 2:
+            regions.append(_rule_region(run))
+    return regions
+
+
+def _rule_region(run: list[Bbox]) -> tuple[Bbox, list[float]]:
+    box = (min(r[0] for r in run), run[-1][1], max(r[2] for r in run), run[0][3])
+    return box, [(r[1] + r[3]) / 2 for r in run[1:-1]]
+
+
+Ref = tuple[int, int, int]
+
+
+def _table(
+    lines: list[_Line], words: dict[int, list[Word]], inner: list[float], body: float
+) -> tuple[list[list[list[Ref]]], list[list[str]], int] | None:
+    # The table's cells: columns are runs of words with wide empty gaps between them; a row
+    # starts with each line whose first column holds something, and a line that leaves it
+    # empty continues the row above, as a wrapped cell does. A cell holds runs of text as
+    # (piece, first, last): the strings first to last of a piece's TJ array, last -1 for the
+    # end, as one run TeX draws across a whole row is split between its cells.
+    pieces = [piece for line in lines for piece in line.pieces]
+    spans = sorted(
+        (word.bbox[0], word.bbox[2]) for piece in pieces for word in words.get(piece.index, [])
+    )
+    if not spans:
+        return None
+    columns = [list(spans[0])]
+    for left, right in spans[1:]:
+        if left - columns[-1][1] < COLUMN_GAP * body:
+            columns[-1][1] = max(columns[-1][1], right)
+        else:
+            columns.append([left, right])
+    if len(columns) < 2:
+        return None
+    placed: list[tuple[float, int, Ref, str]] = []
+    for piece in pieces:
+        piece_words = words.get(piece.index, [])
+        found = {_column(columns, _centre(word.bbox)[0]) for word in piece_words} or {
+            _column(columns, _centre(piece.bbox)[0])
+        }
+        y = _centre(piece.bbox)[1]
+        if len(found) == 1:
+            text = " ".join(word.text for word in piece_words)
+            placed.append((y, found.pop(), (piece.index, 0, -1), text))
+            continue
+        parts = _split(piece, columns)
+        if parts is None:
+            # A run drawn across two columns that cannot be split between cells
+            return None
+        for column, first, last, left, right in parts:
+            text = " ".join(
+                word.text for word in piece_words if left - 1 <= _centre(word.bbox)[0] <= right + 1
+            )
+            placed.append((y, column, (piece.index, first, last), text))
+    rows: list[list[list[Ref]]] = []
+    texts: list[list[str]] = []
+    tops: list[float] = []
+    for y, column, ref, text in sorted(placed, key=lambda item: (-item[0], item[1])):
+        same_line = rows and abs(tops[-1] - y) < 0.4 * body
+        line_columns = {c for other, c, _, _ in placed if abs(other - y) < 0.4 * body}
+        if not same_line and (not rows or 0 in line_columns):
+            rows.append([[] for _ in columns])
+            texts.append(["" for _ in columns])
+            tops.append(y)
+        elif not same_line:
+            tops[-1] = y
+        rows[-1][column].append(ref)
+        texts[-1][column] = f"{texts[-1][column]} {text}".strip()
+    filled = sum(bool(cell) for row in rows for cell in row)
+    if len(rows) < 2 or filled < TABLE_FILLED_SHARE * len(rows) * len(columns):
+        return None
+    header_rows = 0
+    fonts = {piece.index: piece.font_name for piece in pieces}
+    if inner:
+        header_rows = sum(1 for top in tops if top > max(inner))
+        if header_rows > 2 or header_rows == len(rows):
+            header_rows = 0
+    elif _bold(fonts, rows[0]) and not _bold(fonts, rows[1]):
+        header_rows = 1
+    return rows, texts, header_rows
+
+
+def _split(
+    piece: Piece, columns: list[list[float]]
+) -> list[tuple[int, int, int, float, float]] | None:
+    # A TJ run's strings grouped by the column each is drawn in, as (column, first, last, left,
+    # right); None when a string crosses a column gap or the run is not a TJ array
+    if not piece.spans:
+        return None
+    groups: list[list[tuple[int, float, float]]] = []
+    columns_of: list[int] = []
+    for span in piece.spans:
+        column = _column(columns, (span[1] + span[2]) / 2)
+        if _column(columns, span[1] + 0.5) != _column(columns, span[2] - 0.5):
+            return None
+        if columns_of and columns_of[-1] == column:
+            groups[-1].append(span)
+        else:
+            groups.append([span])
+            columns_of.append(column)
+    if len(set(columns_of)) != len(columns_of):
+        return None
+    parts = []
+    for number, group in enumerate(groups):
+        first = 0 if number == 0 else group[0][0]
+        last = -1 if number == len(groups) - 1 else groups[number + 1][0][0] - 1
+        parts.append(
+            (columns_of[number], first, last, min(s[1] for s in group), max(s[2] for s in group))
+        )
+    return parts
+
+
+def _column(columns: list[list[float]], x: float) -> int:
+    return min(
+        range(len(columns)),
+        key=lambda c: (
+            0.0
+            if columns[c][0] <= x <= columns[c][1]
+            else min(abs(x - columns[c][0]), abs(x - columns[c][1]))
+        ),
+    )
+
+
+def _bold(fonts: dict[int, str], row: list[list[Ref]]) -> bool:
+    names = [fonts[ref[0]] for cell in row for ref in cell]
+    return bool(names) and all(re.search(r"bold|BX|Black|Heavy|Semibold", n, re.I) for n in names)
+
+
+def _centre(box: Bbox) -> tuple[float, float]:
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
 
 
 def _looks_tabular(words: list[Word], body: float) -> bool:
