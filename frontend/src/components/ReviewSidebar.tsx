@@ -11,7 +11,7 @@ interface Props {
   elements: ReactNode
   pages: ReactNode
   files: ReactNode
-  review: { issues: ReviewIssue[]; elements: ReviewElement[]; source_format: Review['source_format'] }
+  review: Pick<Review, 'issues' | 'elements' | 'source_format' | 'containers'>
   elementsById: Map<string, ReviewElement>
   slideTitles: Map<string, string>
   onOpenIssue: (issue: ReviewIssue) => void
