@@ -163,8 +163,9 @@ def _apply_role(
         return "sent_to_review"
     if model == "figure":
         return "code_kept"
-    if code == "formula" and model in {"paragraph", "list_item"} and not _scanned(container):
-        # A line set mostly in maths fonts is maths: the fonts are drawn in the file
+    if code == "formula" and model in TEXT_ROLES and not _scanned(container):
+        # A line set mostly in maths fonts is maths, not text or a heading: the fonts are
+        # drawn in the file. A label beside an equation can make it look like a heading.
         return "code_kept"
     if {code, model} == {"paragraph", "list_item"} and not _scanned(container):
         # A bullet or number is drawn in the file, so whether a line has one is read there;

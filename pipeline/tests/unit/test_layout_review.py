@@ -222,7 +222,10 @@ def test_a_formula_found_by_the_review_is_read_aloud_and_text_it_unmakes_is_not(
 def test_a_line_set_in_maths_fonts_stays_an_equation() -> None:
     from a11y_pipeline.analysis.layout_review import resolve
 
-    document, container = _page([("formula", "y = wx + b", {})])
-    decisions, _ = resolve(document, container, _answer(["paragraph"]))
-    assert document.elements[container.element_ids[0]].semantic_type == "formula"
-    assert decisions[0]["outcome"] == "code_kept"
+    document, container = _page([("formula", "y = wx + b", {}), ("formula", "G(z) Generator", {})])
+    decisions, _ = resolve(document, container, _answer(["paragraph", "heading"]))
+    assert [document.elements[e].semantic_type for e in container.element_ids] == [
+        "formula",
+        "formula",
+    ]
+    assert [d["outcome"] for d in decisions[:2]] == ["code_kept", "code_kept"]
