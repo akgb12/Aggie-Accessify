@@ -182,6 +182,26 @@ const WORDING: Record<string, IssueWording> = {
     explanation:
       'This PDF was already tagged. Its tags now follow the page, keeping the descriptions its pictures had and what it marked as decoration.',
   },
+  link_without_text: {
+    title: 'Link has no words',
+    explanation: 'A screen reader can only read out its web address. Give the link words that say where it goes.',
+  },
+  table_header_empty: {
+    title: 'Table columns have no names',
+    explanation: 'The header row is empty, so a screen reader cannot say which column a cell is in.',
+  },
+  frame_without_title: {
+    title: 'Embedded frame has no title',
+    explanation: 'A screen reader cannot say what the embedded content is. Give the frame a title.',
+  },
+  no_headings: {
+    title: 'No headings',
+    explanation: 'Without headings, screen reader users cannot jump between the parts of the document.',
+  },
+  content_changed: {
+    title: 'Fixes were not written',
+    explanation: 'Writing the fixes would have changed the document’s text, so the original was kept unchanged.',
+  },
   reading_order_unclear: {
     title: 'Check the reading order',
     explanation:
@@ -233,6 +253,9 @@ export function severityWord(severity: string): string {
 export function issueWhere(issue: ReviewIssue): string | null {
   const page = issue.details?.page
   if (typeof page === 'number') return `Page ${page}`
+  // Text files such as Markdown have lines, not pages
+  const line = issue.details?.line
+  if (typeof line === 'number') return `Line ${line}`
   const quoted = issue.details?.quoted_label
   if (typeof quoted === 'string') return `mentions “${quoted}”`
   return null

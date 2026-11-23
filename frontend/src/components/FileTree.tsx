@@ -22,6 +22,7 @@ const ICONS = {
   deck: Presentation,
   document: FileText,
   pdf: FileText,
+  notes: FileText,
   image: Image,
   style: Palette,
   other: FileIcon,

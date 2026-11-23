@@ -42,7 +42,7 @@ export default function Dropzone({
       <p className="text-base font-semibold text-slate-900" aria-live="polite">
         {busy ? 'Uploading your files' : 'Drag your course files here'}
       </p>
-      <p className="mt-1 text-sm text-slate-600">PDFs, PowerPoint decks (.pptx), Word documents (.docx), or a .zip of a LaTeX Beamer project</p>
+      <p className="mt-1 text-sm text-slate-600">PDFs, PowerPoint decks (.pptx), Word documents (.docx), Markdown notes (.md), or a .zip of a LaTeX Beamer project</p>
       <label
         className={cx(
           buttonClasses('primary'),

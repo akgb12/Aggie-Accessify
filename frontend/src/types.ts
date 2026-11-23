@@ -221,7 +221,7 @@ export interface LayoutReviewStats {
 export interface Review {
   run_id: string
   render_engine: string | null
-  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf'
+  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf' | 'markdown'
   outputs: ReviewOutput[]
   containers: ReviewContainer[]
   elements: ReviewElement[]

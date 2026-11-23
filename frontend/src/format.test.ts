@@ -73,6 +73,8 @@ describe('fileKind and shortElementId', () => {
     expect(fileKind('L02_Agent.pptx')).toBe('deck')
     expect(fileKind('Syllabus.DOCX')).toBe('document')
     expect(fileKind('Figures/takejob.PDF')).toBe('pdf')
+    expect(fileKind('notes/week1.md')).toBe('notes')
+    expect(fileKind('lab.qmd')).toBe('notes')
     expect(fileKind('Figures/cnn.png')).toBe('image')
     expect(fileKind('comment.sty')).toBe('style')
     expect(fileKind('README')).toBe('other')
