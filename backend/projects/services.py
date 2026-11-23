@@ -6,6 +6,7 @@ from django.core.files.storage import default_storage
 from a11y_pipeline.adapters import adapter_name_for, get_adapter
 from a11y_pipeline.bundle.bundle import Bundle
 from a11y_pipeline.bundle.mainfile import (
+    MARKDOWN_SUFFIXES,
     OFFICE_SUFFIXES,
     list_beamer_main_files,
     list_main_files,
@@ -29,6 +30,8 @@ DOWNLOADABLE_ARTIFACTS = {
     "output/updated.pptx",
     "output/updated.docx",
     "output/updated.pdf",
+    *(f"output/updated{suffix}" for suffix in MARKDOWN_SUFFIXES),
+    "output/updated.html",
     "output/changes.diff",
     "output/changes.txt",
     "report.html",
@@ -79,14 +82,15 @@ def project_preflight(project: Project, main_file: str | None = None) -> dict[st
 def _main_file_problem(root: Path, candidates: list[str]) -> dict[str, str] | None:
     # Explain why no single main file (Beamer source, deck, Word document or PDF) can be
     # chosen yet
-    found = (any(root.rglob(f"*{suffix}")) for suffix in (".tex", ".pdf", *OFFICE_SUFFIXES))
+    suffixes = (".tex", ".pdf", *OFFICE_SUFFIXES, *MARKDOWN_SUFFIXES)
+    found = (any(root.rglob(f"*{suffix}")) for suffix in suffixes)
     if not any(found):
         return {
             "code": "no_tex_files",
             "message": (
                 "No course materials were found. Upload a PDF, a PowerPoint (.pptx) deck, a "
-                "Word (.docx) document, or the Beamer (.tex) source of your slides (a .zip of "
-                "the project works best)."
+                "Word (.docx) document, a Markdown (.md) file, or the Beamer (.tex) source of "
+                "your slides (a .zip of the project works best)."
             ),
         }
     if not candidates:
@@ -136,7 +140,10 @@ def project_targets(project: Project) -> list[str]:
     decks = [path for path in paths if path.lower().endswith(OFFICE_SUFFIXES)]
     has_tex = any(path.lower().endswith(".tex") for path in paths)
     pdfs = [] if has_tex else [path for path in paths if path.lower().endswith(".pdf")]
-    return sorted([*beamer, *decks, *pdfs])
+    found = [*beamer, *decks, *pdfs]
+    # Markdown is the material only when nothing else is; beside it, a README describes it
+    notes = [path for path in paths if path.lower().endswith(MARKDOWN_SUFFIXES)]
+    return sorted(found or notes)
 
 
 def artifact_key(run: Run, relative_path: str) -> str:

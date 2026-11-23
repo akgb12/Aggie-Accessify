@@ -3,6 +3,7 @@ import json
 from pathlib import Path, PurePosixPath
 from uuid import UUID
 
+from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES
 from a11y_pipeline.runs.known_descriptions import KnownDescriptions, known_descriptions
 from projects.models import FileVersion, ProjectFile, Run
 from projects.storage import ensure_versions, new_version, read_run_json
@@ -16,6 +17,7 @@ OFFICE_OUTPUTS = {
     ".pptx": "output/updated.pptx",
     ".docx": "output/updated.docx",
     ".pdf": "output/updated.pdf",
+    **{suffix: f"output/updated{suffix}" for suffix in MARKDOWN_SUFFIXES},
 }
 BEAMER_OUTPUT = "output/updated_project"
 # How many earlier runs of a file are searched for the descriptions they wrote
