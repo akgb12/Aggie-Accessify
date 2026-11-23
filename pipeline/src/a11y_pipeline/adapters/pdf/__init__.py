@@ -13,6 +13,7 @@ from a11y_pipeline.adapters.pdf.existing import existing_descriptions, keep_exis
 from a11y_pipeline.adapters.pdf.layout import analyze_document
 from a11y_pipeline.adapters.pdf.ocr import ocr_copy
 from a11y_pipeline.adapters.pdf.preflight import PdfPreflightResult, preflight
+from a11y_pipeline.adapters.pdf.steps import drop_step_repeats
 from a11y_pipeline.adapters.pdf.tagging import tag_document
 from a11y_pipeline.adapters.pdf.words import read_words
 from a11y_pipeline.adapters.pptx.writer import decorative_now
@@ -52,6 +53,7 @@ class PdfAdapter:
             pages = [read_page(page) for page in pdf.pages]
             metadata = _metadata(pdf)
             described = existing_descriptions(pdf, pages)
+            labels = [str(page.label or "") for page in pdf.pages]
         layout = analyze_document(pages, read_words(path, [page.page_box for page in pages]))
         document_id = hashlib.sha256(given.read_bytes()).hexdigest()[:16]
         if isinstance(preflight_result, PdfPreflightResult):
@@ -60,6 +62,7 @@ class PdfAdapter:
             metadata["ocr_pages"] = ",".join(str(page) for page in scanned)
         document = build_document(layout, pages, bundle.main_file, document_id, metadata)
         keep_existing(document, pages, described)
+        drop_step_repeats(document, labels)
         return document
 
     def summarize(self, ir: DocumentIR) -> str:

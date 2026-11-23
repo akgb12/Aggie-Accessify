@@ -18,8 +18,7 @@ from a11y_pipeline.models.fake import FakeModelClient
 from a11y_pipeline.runs.folder import run_to_folder
 
 SLIDE = (720, 540)
-# A titled slide with a sentence, a displayed equation and a picture; the next slide is the
-# same slide one step later, as Beamer draws each step of a reveal
+# A titled slide with a sentence, a displayed equation and a picture
 STEP = (
     text(40, 470, "Logistic Regression", size=20)
     + text(40, 420, "The model predicts")
@@ -105,13 +104,15 @@ def test_formulas_are_read_after_figures_are_described(tmp_path: Path) -> None:
 def test_a_pdf_run_reads_each_formula_once_and_tags_it_with_its_reading(tmp_path: Path) -> None:
     source = tmp_path / "in"
     source.mkdir()
-    make_pdf(source / "deck.pdf", [STEP, STEP], size=SLIDE)
+    # A later slide, with its own title, shows the same formula again
+    recap = text(40, 470, "Summary", size=20) + text(300, 360, "y=wx+b", font="F2")
+    make_pdf(source / "deck.pdf", [STEP, recap], size=SLIDE)
     client = FakeModelClient({}, default_generator=_good_fake_response)
     done = run_to_folder(
         source, client, Settings(model_provider="fake"), effort="low", output_root=tmp_path / "out"
     )
     formula_requests = [r for r in client.requests if r.prompt_version.startswith("formula")]
-    # The second step redraws the same formula, so it is read once
+    # The same formula drawn the same way is read once
     assert [r.element_id for r in formula_requests] == ["slide_01/formula_01"]
     formulas = [e for e in done.state.final_ir.elements.values() if e.semantic_type == "formula"]
     assert [(e.accessibility.status, e.accessibility.alt_text) for e in formulas] == [
