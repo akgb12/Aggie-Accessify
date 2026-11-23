@@ -46,7 +46,7 @@ export default function FilesPanel({ projectId, data, selectedFile, onSelect, on
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 space-y-1.5 border-b border-slate-100 p-2.5">
-        <label className="flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-600">
+        <label className="flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md border border-slate-300 bg-background px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
           {busy ? <Spinner /> : <Upload aria-hidden className="h-4 w-4" />}
           Add files
           <input
@@ -65,7 +65,7 @@ export default function FilesPanel({ projectId, data, selectedFile, onSelect, on
           <button
             type="button"
             onClick={() => setMakingAll(true)}
-            className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-background px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
           >
             <Sparkles aria-hidden className="h-4 w-4" />
             Make all {data.targets.length} accessible

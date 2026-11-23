@@ -76,7 +76,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
     return (
       <Centered>
         <div role="status" aria-live="polite" className="text-center">
-          <Spinner className="mx-auto h-8 w-8 text-brand-800" />
+          <Spinner className="mx-auto h-8 w-8 text-link" />
           <p className="mt-4 text-lg font-semibold text-slate-900">
             {run.status === 'queued' ? 'Waiting to start' : `Making ${materialName(file)} accessible`}
           </p>
@@ -121,7 +121,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
 
   return (
     <Centered>
-      <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-6">
+      <div className="space-y-5 rounded-lg border border-slate-200 bg-background p-6">
         <div>
           <h2 className="truncate text-xl font-semibold text-slate-900" title={file}>
             {file.split('/').pop()}
@@ -146,7 +146,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
             <button
               type="button"
               onClick={() => setHistory(true)}
-              className="inline-flex items-center gap-1.5 font-semibold text-brand-800 underline underline-offset-4"
+              className="inline-flex items-center gap-1.5 font-semibold text-link underline underline-offset-4"
             >
               <History aria-hidden className="h-4 w-4" />
               Version history
@@ -157,7 +157,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
         {run && run.status === 'succeeded' && (
           <Link
             to={editorPath(project.id, file, run.id)}
-            className="block text-center text-sm font-semibold text-brand-800 underline underline-offset-4"
+            className="block text-center text-sm font-semibold text-link underline underline-offset-4"
           >
             Open the last finished run
           </Link>

@@ -74,7 +74,7 @@ export default function ProjectPage() {
           <ol className="mt-4 grid gap-6 sm:grid-cols-3">
             {STEPS.map((step, index) => (
               <li key={step.title}>
-                <span className="text-sm font-semibold text-brand-800">Step {index + 1}</span>
+                <span className="text-sm font-semibold text-link">Step {index + 1}</span>
                 <p className="mt-1 font-semibold text-slate-900">{step.title}</p>
                 <p className="mt-1 text-sm text-slate-600">{step.text}</p>
               </li>

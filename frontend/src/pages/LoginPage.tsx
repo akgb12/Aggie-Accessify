@@ -93,7 +93,7 @@ export default function LoginPage() {
           order, and gives you back the same deck.
         </p>
 
-        <div className="mt-8 rounded-lg border border-slate-200 bg-white p-6 sm:p-8">
+        <div className="mt-8 rounded-lg border border-slate-200 bg-background p-6 sm:p-8">
           <Tabs value={mode} onValueChange={switchMode} className="mb-6">
             <TabsList aria-label="Sign in or create an account" className="h-10 w-full rounded-md p-1">
               <TabsTrigger value="signin" className="rounded-sm font-semibold text-slate-600 data-[state=active]:text-slate-900 data-[state=active]:shadow-none data-[state=active]:ring-1 data-[state=active]:ring-slate-300">

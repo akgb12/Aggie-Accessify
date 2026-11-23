@@ -13,7 +13,7 @@ export default function EditorFrame({
   right: ReactNode | null
 }) {
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white">
+    <div className="flex h-full min-h-0 flex-col bg-background">
       {toolbar}
       <div className="flex min-h-0 flex-1">
         {left && (

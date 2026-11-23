@@ -27,7 +27,7 @@ export default function StatusFilter({
                   checked={visible.has(status)}
                   disabled={count === 0}
                   onChange={() => onToggle(status)}
-                  className="h-4 w-4 accent-[#500000]"
+                  className="h-4 w-4 accent-link"
                 />
                 <StatusSwatch status={status} size={16} />
                 <span className="flex-1 text-slate-800">{statusLabel(status)}</span>
@@ -37,7 +37,7 @@ export default function StatusFilter({
           )
         })}
       </ul>
-      <button type="button" onClick={onShowAll} className="mt-3 text-sm font-semibold text-brand-800 underline underline-offset-4">
+      <button type="button" onClick={onShowAll} className="mt-3 text-sm font-semibold text-link underline underline-offset-4">
         Show all
       </button>
     </fieldset>

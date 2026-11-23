@@ -76,7 +76,7 @@ export default function VersionHistory({ projectId, path, onClose, onChanged }: 
                     <Link
                       to={editorPath(projectId, path, version.run_id)}
                       onClick={onClose}
-                      className="text-sm font-semibold text-brand-800 underline underline-offset-4"
+                      className="text-sm font-semibold text-link underline underline-offset-4"
                     >
                       Open the results that made it
                     </Link>

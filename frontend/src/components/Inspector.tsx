@@ -109,7 +109,7 @@ export default function Inspector({
         <img
           src={absoluteUrl(element.image_url)}
           alt=""
-          className="max-h-56 w-full rounded-md border border-slate-200 bg-white object-contain"
+          className="max-h-56 w-full rounded-md border border-slate-200 bg-background object-contain"
         />
       )}
 
@@ -186,7 +186,7 @@ export default function Inspector({
               <li key={index} className="relative text-sm">
                 <span
                   aria-hidden
-                  className="absolute -left-[1.3rem] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-brand-600"
+                  className="absolute -left-[1.3rem] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-link"
                 />
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium text-slate-800">Round {entry.round ?? 0}</span>

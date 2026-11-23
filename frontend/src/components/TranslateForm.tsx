@@ -69,7 +69,7 @@ export default function TranslateForm({ projectId, file, onStarted, compact = fa
           type="checkbox"
           checked={fresh}
           onChange={(event) => setFresh(event.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 accent-brand-800"
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 accent-link"
         />
         <span>
           Write every description from scratch

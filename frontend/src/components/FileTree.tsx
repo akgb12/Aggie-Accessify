@@ -88,7 +88,7 @@ export default function FileTree({ files, targets, latestByFile, selectedFile, o
     const Icon = ICONS[fileKind(node.path)]
     const body = (
       <>
-        <Icon aria-hidden className={cx('h-4 w-4 shrink-0', isTarget ? 'text-brand-800' : 'text-slate-400')} />
+        <Icon aria-hidden className={cx('h-4 w-4 shrink-0', isTarget ? 'text-link' : 'text-slate-400')} />
         <span className="min-w-0 flex-1">
           <span className={cx('block truncate', !isTarget && 'text-slate-400')}>{node.name}</span>
           {isTarget && (

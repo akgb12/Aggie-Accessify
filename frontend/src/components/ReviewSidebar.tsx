@@ -20,7 +20,7 @@ interface Props {
 const SEVERITY_ORDER = ['veto', 'error', 'warning', 'info']
 
 const TAB_CLASS =
-  'h-full flex-1 rounded-none border-0 border-b-2 border-transparent px-1 text-sm font-semibold text-slate-600 shadow-none hover:text-slate-900 data-[state=active]:border-brand-800 data-[state=active]:text-slate-900 data-[state=active]:shadow-none'
+  'h-full flex-1 rounded-none border-0 border-b-2 border-transparent px-1 text-sm font-semibold text-slate-600 shadow-none hover:text-slate-900 data-[state=active]:border-link data-[state=active]:text-slate-900 data-[state=active]:shadow-none'
 
 export default function ReviewSidebar({
   elements,
@@ -41,7 +41,7 @@ export default function ReviewSidebar({
     <Tabs value={tab} onValueChange={(next) => setTab(next as SidebarTab)} className="flex h-full min-h-0 flex-col gap-0">
       <TabsList
         aria-label="Side panel"
-        className="h-11 w-full shrink-0 rounded-none border-b border-slate-200 bg-white p-0"
+        className="h-11 w-full shrink-0 rounded-none border-b border-slate-200 bg-background p-0"
       >
         <TabsTrigger value="elements" className={TAB_CLASS}>
           {readsAsPages(review) ? 'Pages' : 'Slides'}

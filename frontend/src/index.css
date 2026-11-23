@@ -39,11 +39,16 @@
   --color-slate-800: #202020;
   --color-slate-900: #202020;
 
-  /* Status colors, used only with text or an icon */
+  /* Status colors, used only with text or an icon; a filled danger button has its own */
   --color-success: #166534;
   --color-warning: #92400e;
   --color-danger: #b91c1c;
   --color-info: #1e40af;
+  --color-danger-fill: #b91c1c;
+
+  /* Maroon as text: links, labels and icons. Filled maroon (buttons, the brand bar) keeps the
+     brand values above */
+  --color-link: #500000;
 
   --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
   --default-transition-duration: 200ms;
@@ -83,7 +88,7 @@
   }
 
   body {
-    @apply bg-white font-sans text-slate-900 antialiased;
+    @apply bg-background font-sans text-slate-900 antialiased;
   }
 
   h1,
@@ -97,7 +102,7 @@
   }
 
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand-600;
+    @apply outline-2 outline-offset-2 outline-ring;
   }
 
   button:not(:disabled),

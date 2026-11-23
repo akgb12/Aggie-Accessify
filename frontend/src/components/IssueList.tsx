@@ -64,7 +64,7 @@ function GroupView({
           <button
             type="button"
             onClick={() => setShowAll(true)}
-            className="mt-1 px-2 text-sm font-medium text-brand-700 hover:underline"
+            className="mt-1 px-2 text-sm font-medium text-link hover:underline"
           >
             Show all {group.issues.length}
           </button>

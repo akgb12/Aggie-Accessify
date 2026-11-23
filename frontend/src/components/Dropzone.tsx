@@ -30,12 +30,12 @@ export default function Dropzone({
       className={cx(
         'flex flex-col items-center justify-center rounded-lg border border-dashed text-center transition-colors',
         compact ? 'px-4 py-6' : 'px-6 py-12',
-        dragging ? 'border-brand-800 bg-brand-50' : 'border-slate-300 bg-slate-50',
+        dragging ? 'border-link bg-brand-50' : 'border-slate-300 bg-slate-50',
       )}
     >
       <span
         aria-hidden
-        className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-white text-slate-700 ring-1 ring-slate-200"
+        className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-background text-slate-700 ring-1 ring-slate-200"
       >
         {busy ? <Spinner className="h-5 w-5" /> : <Upload className="h-5 w-5" />}
       </span>
@@ -46,7 +46,7 @@ export default function Dropzone({
       <label
         className={cx(
           buttonClasses('primary'),
-          'mt-5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-600',
+          'mt-5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
           busy && 'pointer-events-none opacity-50',
         )}
       >

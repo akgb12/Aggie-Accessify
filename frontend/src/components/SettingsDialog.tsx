@@ -370,7 +370,7 @@ function UsageLimit({ usage }: { usage: Usage }) {
         className="h-2 overflow-hidden rounded-full border border-slate-300 bg-slate-50"
       >
         <div
-          className={cx('h-full', reached ? 'bg-danger' : 'bg-brand-800')}
+          className={cx('h-full', reached ? 'bg-danger-fill' : 'bg-brand-800')}
           style={{ width: `${percent}%` }}
         />
       </div>

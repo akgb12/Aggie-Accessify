@@ -38,13 +38,13 @@ export default function App() {
     <div className="flex h-dvh flex-col overflow-hidden">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-semibold"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-semibold"
       >
         Skip to content
       </a>
       <header className="z-30 shrink-0">
         <UniversityBar />
-        <div className="flex h-14 items-center gap-6 border-b border-slate-200 bg-white px-4 sm:px-6">
+        <div className="flex h-14 items-center gap-6 border-b border-slate-200 bg-background px-4 sm:px-6">
           <ProductLink />
           {user && (
             <nav aria-label="Main" className="flex items-center gap-1">
