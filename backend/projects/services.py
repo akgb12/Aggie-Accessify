@@ -8,6 +8,7 @@ from a11y_pipeline.bundle.bundle import Bundle
 from a11y_pipeline.bundle.mainfile import (
     MARKDOWN_SUFFIXES,
     OFFICE_SUFFIXES,
+    TEXT_SUFFIXES,
     is_notes_path,
     list_beamer_main_files,
     list_main_files,
@@ -83,15 +84,15 @@ def project_preflight(project: Project, main_file: str | None = None) -> dict[st
 def _main_file_problem(root: Path, candidates: list[str]) -> dict[str, str] | None:
     # Explain why no single main file (Beamer source, deck, Word document or PDF) can be
     # chosen yet
-    suffixes = (".tex", ".pdf", *OFFICE_SUFFIXES, *MARKDOWN_SUFFIXES)
+    suffixes = (".tex", ".pdf", *OFFICE_SUFFIXES, *MARKDOWN_SUFFIXES, *TEXT_SUFFIXES)
     found = (any(root.rglob(f"*{suffix}")) for suffix in suffixes)
     if not any(found):
         return {
             "code": "no_tex_files",
             "message": (
                 "No course materials were found. Upload a PDF, a PowerPoint (.pptx) deck, a "
-                "Word (.docx) document, a Markdown (.md) file, or the Beamer (.tex) source of "
-                "your slides (a .zip of the project works best)."
+                "Word (.docx) document, notes in Markdown (.md) or plain text (.txt), or the "
+                "Beamer (.tex) source of your slides (a .zip of the project works best)."
             ),
         }
     if not candidates:
@@ -142,7 +143,7 @@ def project_targets(project: Project) -> list[str]:
     has_tex = any(path.lower().endswith(".tex") for path in paths)
     pdfs = [] if has_tex else [path for path in paths if path.lower().endswith(".pdf")]
     found = [*beamer, *decks, *pdfs]
-    # Markdown is the material only when nothing else is; beside it, a README describes it
+    # Notes are the material only when nothing else is; beside it, a README describes it
     notes = [path for path in paths if is_notes_path(path)]
     return sorted(found or notes)
 
