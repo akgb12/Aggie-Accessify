@@ -1,11 +1,13 @@
 // Types matching the Django Ninja schemas and review payload from the backend
 
+import type { Appearance } from './appearance'
+
 export type RunStatus = 'queued' | 'running' | 'blocked' | 'succeeded' | 'failed'
 export type Effort = 'baseline' | 'low' | 'medium' | 'high'
 
 export type DefaultEffort = Exclude<Effort, 'baseline'>
 
-export interface Preferences {
+export interface Preferences extends Appearance {
   default_effort: DefaultEffort
   show_demo_options: boolean
 }
