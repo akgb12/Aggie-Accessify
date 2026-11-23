@@ -10,6 +10,7 @@ from a11y_pipeline.adapters.context import element_text, figure_context
 from a11y_pipeline.adapters.pdf.content import read_page
 from a11y_pipeline.adapters.pdf.document import build_document
 from a11y_pipeline.adapters.pdf.existing import existing_descriptions, keep_existing
+from a11y_pipeline.adapters.pdf.findings import duplicate_titles, vague_links
 from a11y_pipeline.adapters.pdf.layout import analyze_document
 from a11y_pipeline.adapters.pdf.ocr import ocr_copy
 from a11y_pipeline.adapters.pdf.preflight import PdfPreflightResult, preflight
@@ -54,7 +55,9 @@ class PdfAdapter:
             metadata = _metadata(pdf)
             described = existing_descriptions(pdf, pages)
             labels = [str(page.label or "") for page in pdf.pages]
-        layout = analyze_document(pages, read_words(path, [page.page_box for page in pages]))
+            words = read_words(path, [page.page_box for page in pages])
+            links = vague_links(pdf, words)
+        layout = analyze_document(pages, words)
         document_id = hashlib.sha256(given.read_bytes()).hexdigest()[:16]
         if isinstance(preflight_result, PdfPreflightResult):
             metadata["route"] = preflight_result.route
@@ -63,6 +66,7 @@ class PdfAdapter:
         document = build_document(layout, pages, bundle.main_file, document_id, metadata)
         keep_existing(document, pages, described)
         drop_step_repeats(document, labels)
+        document.issues.extend([*duplicate_titles(document, labels), *links])
         return document
 
     def summarize(self, ir: DocumentIR) -> str:
