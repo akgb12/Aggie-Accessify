@@ -251,7 +251,7 @@ def find_main_file(root: Path, main_file: str | None = None) -> str:
     candidates = list_main_files(root)
     if not candidates:
         raise MainFileNotFoundError(
-            "No Beamer main file, PowerPoint deck, Word document, PDF or Markdown file found"
+            "No Beamer main file, PowerPoint deck, Word document, PDF, Markdown or text file found"
         )
     if len(candidates) > 1:
         names = ", ".join(candidates)
