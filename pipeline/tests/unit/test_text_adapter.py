@@ -8,6 +8,8 @@ from a11y_pipeline.adapters.text.parser import parse_text
 from a11y_pipeline.adapters.text.writer import write_text_markdown
 from a11y_pipeline.bundle.mainfile import list_main_files
 from a11y_pipeline.bundle.text_decode import decode_text
+from a11y_pipeline.capabilities.base import FigureDescriptionInput
+from a11y_pipeline.capabilities.document_outline import DocumentOutlineCapability
 from a11y_pipeline.cli import _good_fake_response
 from a11y_pipeline.config import Settings
 from a11y_pipeline.evaluation.html_checks import check_html
@@ -240,3 +242,22 @@ def test_pages_stray_symbols_and_long_files_are_read_whole() -> None:
     outline = next(e for e in long.elements.values() if e.subtype == "document_outline")
     kept = {str(long.elements[e].content["text"]) for e in outline.attrs["candidates"]}
     assert "ENVIRONMENT" in kept and len(kept) == 300
+
+
+def test_the_outline_answer_has_room_for_every_line() -> None:
+    capability = DocumentOutlineCapability(FakeModelClient({}))
+    lines = [{"id": f"slide_01/paragraph_{n:03d}", "text": f"Slide {n}"} for n in range(185)]
+    request = capability.build_request(
+        FigureDescriptionInput(
+            element_id="slide_01/unknown_01",
+            subtype="document_outline",
+            image_png=b"",
+            source_code=None,
+            visible_labels=[],
+            slide_title=None,
+            nearby_text=[],
+            outline={"lines": lines, "foreign_runs": [], "needs_title": False},
+        )
+    )
+    # A level for each of 185 lines, at about eighteen tokens each, fits
+    assert request.max_tokens >= 185 * 18 + 500

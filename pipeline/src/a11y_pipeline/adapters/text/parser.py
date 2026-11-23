@@ -543,6 +543,10 @@ def _is_bare_tex(block: list[Line]) -> bool:
     text = "\n".join(line.body for line in block)
     if "$" in text or len(TEX_COMMAND.findall(text)) < 2 or _reads_as_text(text):
         return False
+    # "Discrete case \\mathbb{E}[x] = ..." is a sentence with maths in it, not maths
+    outside = re.sub(r"\\[A-Za-z]+\*?(\{[^{}]*\})?", " ", text)
+    if re.search(r"\b[A-Za-z]{3,}\s+[A-Za-z]{2,}\b", outside):
+        return False
     return sum(ch in "\\^_{}=" for ch in text) >= 0.08 * len(text.replace(" ", ""))
 
 
@@ -737,7 +741,9 @@ def _wrapped(before: Line, line: Line, block: list[Line], width: int | None) -> 
     # and a break inside maths is never one typed on purpose
     if _list_start(line.text, block) is not None:
         return False
-    if _carries_on(before.body):
+    # A sentence carries on into an equation on the next line, and an equation carries on onto
+    # a line that starts with "="
+    if _carries_on(before.body) or line.body.startswith(("$$", "=", "\\[")):
         return True
     if width is None:
         return False
@@ -751,6 +757,9 @@ def _heading_like(text: str) -> bool:
     if not words or len(words) > MAX_HEADING_WORDS or len(text) > 90:
         return False
     if not WORD.search(text) or CAPTION.match(text) or URL.fullmatch(text):
+        return False
+    # "-A num, --after-context=num" names a command's option, not a part of the text
+    if text.startswith("-"):
         return False
     if text.rstrip().endswith(SENTENCE_ENDS) and not SECTION_NUMBER.match(text):
         return False
