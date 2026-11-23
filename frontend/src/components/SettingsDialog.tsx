@@ -1,9 +1,10 @@
-import { Database, Gauge, SlidersHorizontal, UserRound } from 'lucide-react'
+import { Database, Gauge, Palette, SlidersHorizontal, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { formatUsd, fullName, limitUsedPercent, passwordProblem } from '../account'
+import { applyAppearance, cleanAppearance } from '../appearance'
 import { useAuth, useUser } from '../authContext'
 import { errorMessage } from '../errors'
 import type { Usage } from '../types'
@@ -12,13 +13,15 @@ import ConfirmDialog from './ConfirmDialog'
 import Modal from './Modal'
 import { PasswordField, TextField } from './fields'
 import { Alert, Button, Skeleton } from './ui'
+import AppearanceSettings from './AppearanceSettings'
 import EffortPicker from './EffortPicker'
 import { Switch } from '@/components/kit/switch'
 
-export type SettingsTab = 'general' | 'account' | 'data' | 'usage'
+export type SettingsTab = 'general' | 'appearance' | 'account' | 'data' | 'usage'
 
 const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: 'general', label: 'General', icon: <SlidersHorizontal aria-hidden className="h-4 w-4" /> },
+  { id: 'appearance', label: 'Appearance', icon: <Palette aria-hidden className="h-4 w-4" /> },
   { id: 'account', label: 'Account', icon: <UserRound aria-hidden className="h-4 w-4" /> },
   { id: 'data', label: 'Data controls', icon: <Database aria-hidden className="h-4 w-4" /> },
   { id: 'usage', label: 'Usage', icon: <Gauge aria-hidden className="h-4 w-4" /> },
@@ -68,6 +71,7 @@ export default function SettingsDialog({
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
           {tab === 'general' && <General />}
+          {tab === 'appearance' && <Appearance />}
           {tab === 'account' && <Account onClose={onClose} />}
           {tab === 'data' && <DataControls onClose={onClose} />}
           {tab === 'usage' && <UsageTab />}
@@ -143,6 +147,42 @@ function General() {
             className="h-6 w-11 data-[state=unchecked]:bg-slate-300 [&>span]:size-5"
           />
         </Row>
+      </Section>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </>
+  )
+}
+
+function Appearance() {
+  const user = useUser()
+  const { updateProfile } = useAuth()
+  const [error, setError] = useState<string | null>(null)
+  const preferences = user.preferences
+
+  // Shown at once, then saved; put back if the save fails
+  async function save(patch: Partial<typeof preferences>) {
+    setError(null)
+    const next = { ...preferences, ...patch }
+    applyAppearance(cleanAppearance(next))
+    try {
+      await updateProfile({ preferences: next })
+    } catch (e) {
+      applyAppearance(cleanAppearance(preferences))
+      setError(errorMessage(e))
+    }
+  }
+
+  return (
+    <>
+      <Section title="Appearance">
+        <div className="py-4">
+          <AppearanceSettings
+            theme={preferences.theme}
+            textSize={preferences.text_size}
+            contrast={preferences.contrast}
+            onChange={(patch) => void save(patch)}
+          />
+        </div>
       </Section>
       {error && <Alert tone="danger">{error}</Alert>}
     </>
