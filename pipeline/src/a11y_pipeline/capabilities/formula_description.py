@@ -63,7 +63,7 @@ class FormulaDescriptionCapability:
         self, capability_input: FigureDescriptionInput, problem: str | None = None
     ) -> ModelRequest:
         context = {
-            "drawn_text": " ".join(capability_input.rendered_text),
+            "drawn_text": " ".join(capability_input.rendered_text or capability_input.image_text),
             "slide_title": capability_input.slide_title or "",
             "nearby_text": capability_input.nearby_text,
         }

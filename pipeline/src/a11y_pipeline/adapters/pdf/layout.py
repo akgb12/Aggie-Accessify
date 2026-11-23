@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from a11y_pipeline.adapters.pdf.content import Bbox, PageContent, Piece
+from a11y_pipeline.adapters.pdf.ocr import DRAWING_TAG
 from a11y_pipeline.analysis.reading_order import Unit, plan_reading_order
 
 # Reading a page's layout from where its pieces sit: which drawn things are content and which
@@ -27,6 +28,8 @@ FIGURE_MIN_SHARE = 0.01
 DIAGRAM_MIN_PATHS = 4
 # Pictures and drawings closer than this many points are parts of one figure
 FIGURE_JOIN_GAP = 3.0
+# A picture covering this share of a page with only invisible text on it is a scanned page
+SCAN_SHARE = 0.85
 # Text this much larger than body text is a heading candidate; a little larger is borderline
 HEADING_RATIO = 1.2
 BORDERLINE_RATIO = 1.1
@@ -161,12 +164,16 @@ def _analyze_page(
     pieces = [piece for piece in page.pieces if piece.index not in artifacts]
     markers: list[Piece] = []
     seeds: list[list[Piece]] = []
+    scan = _scan_page(page.pieces, area)
     for piece in pieces:
         if (
             piece.bbox is None
             or piece.kind == "shading"
             or not _touch(piece.bbox, page.page_box, 0.0)
+            or (scan and piece.kind == "image" and piece.tag != DRAWING_TAG)
         ):
+            # A scan's pictures, the page and any layers a scanner splits it into, are the
+            # picture of the page whose text OCR read
             # Nothing drawn off the page can be seen, so none of it is read either
             artifacts.add(piece.index)
         elif piece.kind == "image" or (piece.kind == "form" and not piece.form_has_text):
@@ -279,6 +286,9 @@ def _analyze_page(
         lines.remove(line)
     used_markers = _attach_markers(lines, markers)
     artifacts.update(piece.index for piece in markers if piece.index not in used_markers)
+    if lines and all(piece.invisible for line in lines for piece in line.pieces):
+        # Text read from a scan by OCR: its fonts and marks say nothing, so the review looks
+        reasons.append("ocr")
     tables, lines = _tables(number, lines, words, _rules(paths, body), grids, body)
     blocks.extend(tables)
     if not tables and _looks_tabular([word for line in lines for word in line.words], body):
@@ -342,12 +352,16 @@ def _upright_math(pages: list[PageContent]) -> re.Pattern[str] | None:
 
 
 def _body_size(pages: list[PageContent]) -> float:
-    # The most common size of visible text, counted by glyphs
+    # The most common size of visible text, counted by glyphs; in a scan, of the text layer
+    # its OCR left
     sizes: Counter[float] = Counter()
+    hidden: Counter[float] = Counter()
     for page in pages:
         for piece in page.pieces:
-            if piece.kind == "text" and not piece.invisible and piece.font_size > 0:
-                sizes[round(piece.font_size * 2) / 2] += piece.glyphs
+            if piece.kind == "text" and piece.font_size > 0:
+                counted = hidden if piece.invisible else sizes
+                counted[round(piece.font_size * 2) / 2] += piece.glyphs
+    sizes = sizes or hidden
     return sizes.most_common(1)[0][0] if sizes else 10.0
 
 
@@ -817,7 +831,9 @@ def _text_blocks(
             size >= HEADING_RATIO * body
             and len(text.split()) <= HEADING_MAX_WORDS
             and len(group) <= 3
+            and (not _from_ocr(group) or _has_words(text))
         ):
+            # A heading OCR read from a scan has real words: large handwriting it reads is not
             role = "heading"
         borderline_heading = (
             role == "paragraph"
@@ -840,6 +856,26 @@ def _text_blocks(
             )
         )
     return blocks
+
+
+def _scan_page(pieces: list[Piece], area: float) -> bool:
+    # A picture covers the page and all the text on it is an invisible OCR layer
+    text = [piece for piece in pieces if piece.kind == "text"]
+    covered = any(
+        piece.kind == "image" and piece.bbox is not None and _area(piece.bbox) >= SCAN_SHARE * area
+        for piece in pieces
+    )
+    return covered and bool(text) and all(piece.invisible for piece in text)
+
+
+def _from_ocr(group: list[_Line]) -> bool:
+    return all(piece.invisible for line in group for piece in line.pieces)
+
+
+def _has_words(text: str) -> bool:
+    # At least one word of three letters, and most of the text letters
+    letters = sum(character.isalpha() for character in text)
+    return bool(re.search(r"[A-Za-z]{3}", text)) and letters >= 0.6 * len(text.replace(" ", ""))
 
 
 def _line_kind(line: _Line, reasons: list[str]) -> str:

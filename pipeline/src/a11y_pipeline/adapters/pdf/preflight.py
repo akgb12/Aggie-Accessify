@@ -5,6 +5,7 @@ import pikepdf
 
 from a11y_pipeline.adapters.pdf.content import PageContent, read_page
 from a11y_pipeline.bundle.bundle import Bundle
+from a11y_pipeline.render.ocr import find_tesseract
 
 # What kind of PDF this is, before any work: one we can tag, one already tagged, a scan with
 # no text to tag, or one we cannot open. The route decides how the rest of the run treats it.
@@ -35,6 +36,8 @@ class PdfPreflightResult:
     missing_critical: list[str] = field(default_factory=list)
     assets: list[str] = field(default_factory=list)
     issues: list[PdfPreflightIssue] = field(default_factory=list)
+    # Scanned pages whose text is read by OCR
+    scanned_pages: list[int] = field(default_factory=list)
 
 
 def preflight(bundle: Bundle) -> PdfPreflightResult:
@@ -67,7 +70,19 @@ def preflight(bundle: Bundle) -> PdfPreflightResult:
         contents = [read_page(page) for page in pdf.pages]
     issues: list[PdfPreflightIssue] = []
     scanned = [number for number, page in enumerate(contents, start=1) if _scanned(page)]
-    if len(scanned) > pages / 2:
+    ocr = bool(scanned) and find_tesseract() is not None
+    if ocr:
+        issues.append(
+            PdfPreflightIssue(
+                "pdf_ocr_pages",
+                "warning",
+                f"{len(scanned)} page(s) are scanned images: "
+                f"{', '.join(str(n) for n in scanned[:10])}. Their text was read by text "
+                "recognition (OCR) and added to the PDF; check it.",
+                name,
+            )
+        )
+    elif len(scanned) > pages / 2:
         issue = PdfPreflightIssue(
             "pdf_scanned",
             "critical",
@@ -79,7 +94,7 @@ def preflight(bundle: Bundle) -> PdfPreflightResult:
         return PdfPreflightResult(
             ok=False, route="scanned", pages=pages, producer=producer, issues=[issue]
         )
-    if scanned:
+    elif scanned:
         issues.append(
             PdfPreflightIssue(
                 "pdf_scanned_pages",
@@ -116,11 +131,13 @@ def preflight(bundle: Bundle) -> PdfPreflightResult:
         pages=pages,
         producer=producer,
         issues=issues,
+        scanned_pages=scanned if ocr else [],
     )
 
 
 def _scanned(page: PageContent) -> bool:
-    # One picture fills the page and nothing on it is visible text
+    # One picture fills the page and no text is drawn on it, not even an invisible layer an
+    # earlier OCR left
     box = page.page_box
     area = max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
     covered = any(
@@ -129,5 +146,4 @@ def _scanned(page: PageContent) -> bool:
         and (piece.bbox[2] - piece.bbox[0]) * (piece.bbox[3] - piece.bbox[1]) >= SCAN_SHARE * area
         for piece in page.pieces
     )
-    visible = any(piece.kind == "text" and not piece.invisible for piece in page.pieces)
-    return covered and not visible
+    return covered and not any(piece.kind == "text" for piece in page.pieces)

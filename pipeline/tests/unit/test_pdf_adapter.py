@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pikepdf
@@ -96,10 +97,18 @@ def test_a_large_picture_tagged_as_decoration_is_described(tmp_path: Path) -> No
     assert figure.attrs["was_marked_decorative"]
 
 
-def test_a_scanned_pdf_with_no_text_is_stopped(tmp_path: Path) -> None:
+def test_a_scanned_pdf_is_stopped_only_when_no_ocr_can_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     make_pdf(tmp_path / "scan.pdf", [picture(0, 0, 612, 792)])
+    module = sys.modules["a11y_pipeline.adapters.pdf.preflight"]
+    monkeypatch.setattr(module, "find_tesseract", lambda: None)
     result = get_adapter("pdf").preflight(Bundle.from_path(tmp_path))
     assert (result.ok, result.route) == (False, "scanned")
+    monkeypatch.setattr(module, "find_tesseract", lambda: "ocr")
+    result = get_adapter("pdf").preflight(Bundle.from_path(tmp_path))
+    assert (result.ok, result.scanned_pages) == (True, [1])
+    assert [issue.code for issue in result.issues] == ["pdf_ocr_pages"]
 
 
 def test_a_pdf_run_returns_a_tagged_pdf_that_looks_the_same(tmp_path: Path) -> None:

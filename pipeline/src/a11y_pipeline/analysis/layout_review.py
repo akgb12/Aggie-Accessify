@@ -163,8 +163,9 @@ def _apply_role(
         return "sent_to_review"
     if model == "figure":
         return "code_kept"
-    if {code, model} == {"paragraph", "list_item"}:
-        # A bullet or number is drawn in the file, so whether a line has one is read there
+    if {code, model} == {"paragraph", "list_item"} and not _scanned(container):
+        # A bullet or number is drawn in the file, so whether a line has one is read there;
+        # on a scan it is only part of a picture, so the review decides
         return "code_kept"
     if model == "title":
         _make_heading(element)
@@ -187,6 +188,10 @@ def _apply_role(
             element.attrs.setdefault("level", 1)
         return "model_applied"
     return "sent_to_review"
+
+
+def _scanned(container: Container) -> bool:
+    return "ocr" in container.attrs.get("review_reasons", [])
 
 
 def _make_heading(element: Element) -> None:

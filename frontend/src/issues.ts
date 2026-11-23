@@ -156,6 +156,11 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Some pages are scans',
     explanation: 'These pages are pictures of text, so they are described as pictures. Run text recognition (OCR) for better results.',
   },
+  pdf_ocr_pages: {
+    title: 'Scanned pages were read by text recognition',
+    explanation:
+      'These pages are pictures of text. Their words were recognised (OCR) and added invisibly, so a screen reader can read them. Recognition can make mistakes, so check them.',
+  },
   pdf_scanned: {
     title: 'This PDF is a scan',
     explanation: 'Its pages are pictures with no text a screen reader can read. Run text recognition (OCR) on it, then upload it again.',

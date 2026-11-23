@@ -11,6 +11,7 @@ from a11y_pipeline.adapters.pdf.content import read_page
 from a11y_pipeline.adapters.pdf.document import build_document
 from a11y_pipeline.adapters.pdf.existing import existing_descriptions, keep_existing
 from a11y_pipeline.adapters.pdf.layout import analyze_document
+from a11y_pipeline.adapters.pdf.ocr import ocr_copy
 from a11y_pipeline.adapters.pdf.preflight import PdfPreflightResult, preflight
 from a11y_pipeline.adapters.pdf.tagging import tag_document
 from a11y_pipeline.adapters.pdf.words import read_words
@@ -42,15 +43,21 @@ class PdfAdapter:
 
     def build_ir(self, bundle: Bundle, preflight_result: Any) -> DocumentIR:
         # Read every page's pieces and words, and read the layout from them
-        path = bundle.root / bundle.main_file
+        given = bundle.root / bundle.main_file
+        scanned = []
+        if isinstance(preflight_result, PdfPreflightResult):
+            scanned = preflight_result.scanned_pages
+        path = ocr_copy(given, scanned) or given
         with pikepdf.open(path) as pdf:
             pages = [read_page(page) for page in pdf.pages]
             metadata = _metadata(pdf)
             described = existing_descriptions(pdf, pages)
         layout = analyze_document(pages, read_words(path, [page.page_box for page in pages]))
-        document_id = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        document_id = hashlib.sha256(given.read_bytes()).hexdigest()[:16]
         if isinstance(preflight_result, PdfPreflightResult):
             metadata["route"] = preflight_result.route
+        if path != given:
+            metadata["ocr_pages"] = ",".join(str(page) for page in scanned)
         document = build_document(layout, pages, bundle.main_file, document_id, metadata)
         keep_existing(document, pages, described)
         return document
@@ -73,7 +80,7 @@ class PdfAdapter:
     ) -> PreparedDocument:
         # What the model sees for each figure: its crop, the words drawn on it and the text
         # around it. The PDF itself is the rendering every check compares against.
-        source = bundle.root / bundle.main_file
+        source = _source(bundle, ir)
         original = run_root / "work" / "render" / "original.pdf"
         original.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, original)
@@ -133,7 +140,7 @@ class PdfAdapter:
         timeout_seconds: int,
     ) -> WrittenDocument:
         # Tag the PDF, then prove every page looks the same and check it against PDF/UA
-        source = bundle.root / bundle.main_file
+        source = _source(bundle, ir)
         if output_root.exists():
             shutil.rmtree(output_root)
         destination = output_root / bundle.main_file
@@ -169,6 +176,13 @@ class PdfAdapter:
             operations=result.operations,
             pixel_check=pixels,
         )
+
+
+def _source(bundle: Bundle, ir: DocumentIR) -> Path:
+    # The PDF the run works on: the one given, or its copy with a text layer on scanned pages
+    given = bundle.root / bundle.main_file
+    pages = [int(page) for page in ir.metadata.get("ocr_pages", "").split(",") if page]
+    return ocr_copy(given, pages) or given
 
 
 def _metadata(pdf: pikepdf.Pdf) -> dict[str, str]:
@@ -209,6 +223,9 @@ def formula_inputs(
         )
         for element in elements:
             title, _ = figure_context(ir, element)
+            stored = [element_text(element) or ""]
+            # Text OCR read from a scan's maths is too rough to check a reading against
+            scanned = "ocr" in _container(ir, element).attrs.get("review_reasons", [])
             inputs[element.id] = FigureDescriptionInput(
                 element_id=element.id,
                 subtype="formula",
@@ -217,13 +234,18 @@ def formula_inputs(
                 visible_labels=[],
                 slide_title=title,
                 nearby_text=_around(ir, element),
-                rendered_text=[element_text(element) or ""],
+                rendered_text=[] if scanned else stored,
+                image_text=stored if scanned else [],
             )
     return inputs
 
 
+def _container(ir: DocumentIR, element: Element):
+    return next(c for c in ir.containers if element.id in c.element_ids)
+
+
 def _around(ir: DocumentIR, element: Element) -> list[str]:
-    container = next(c for c in ir.containers if element.id in c.element_ids)
+    container = _container(ir, element)
     order = container.element_ids
     at = order.index(element.id)
     around = order[max(0, at - NEARBY_BLOCKS) : at] + order[at + 1 : at + 1 + NEARBY_BLOCKS]
