@@ -1,8 +1,10 @@
 import base64
 import html
 import mimetypes
+import posixpath
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from latex2mathml.converter import convert
 from markdown_it import MarkdownIt
@@ -11,7 +13,18 @@ from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.front_matter import front_matter_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 
-from a11y_pipeline.adapters.markdown.parser import guard_maths_blocks, protect_maths
+from a11y_pipeline.adapters.markdown.obsidian import (
+    embed_parts,
+    find_asset,
+    is_image,
+    obsidian_plugin,
+    wikilink_words,
+)
+from a11y_pipeline.adapters.markdown.parser import (
+    guard_maths_blocks,
+    hide_comments,
+    protect_maths,
+)
 
 # The Markdown as a web page a screen reader can use: the page's language and title, its
 # content in a main landmark under one top-level heading, maths as MathML that is read aloud
@@ -29,6 +42,8 @@ table { border-collapse: collapse; }
 th, td { border: 1px solid #858585; padding: 0.25rem 0.5rem; }
 a { color: #500000; }
 a:focus, pre:focus { outline: 2px solid #500000; outline-offset: 2px; }
+blockquote { margin: 1rem 0; padding: 0.25rem 1rem; border: 1px solid #d1d1d1; }
+mark { background: #fff3b0; color: #202020; }
 .math-display { display: block; margin: 1rem 0; overflow-x: auto; }
 """
 IMG_SRC = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
@@ -40,13 +55,17 @@ def render_page(
     title: str,
     language: str,
     spoken: dict[str, str],
+    root: Path | None = None,
 ) -> str:
-    # spoken maps each display equation's LaTeX to how it is read aloud
-    parser = _parser(spoken)
-    body = parser.render(protect_maths(markdown))
+    # spoken maps each display equation's LaTeX to how it is read aloud; folder holds the
+    # notes and root the whole upload, where their pictures are found
+    root = root or folder
+    files = Files(root, folder)
+    parser = _parser(spoken, files)
+    body = parser.render(protect_maths(hide_comments(markdown)))
     body = re.sub(r"<th(?=[\s>])", '<th scope="col"', body)
     body = body.replace("<pre>", '<pre tabindex="0">')
-    body = IMG_SRC.sub(lambda match: _embedded(match, folder), body)
+    body = IMG_SRC.sub(lambda match: _embedded(match, files), body)
     if not re.search(r"<h1[\s>]", body):
         body = f"<h1>{html.escape(title)}</h1>\n{body}"
     return (
@@ -58,12 +77,36 @@ def render_page(
     )
 
 
-def _parser(spoken: dict[str, str]) -> MarkdownIt:
+class Files:
+    # The upload's files, listed once, to find a picture the way the notes point at it
+    def __init__(self, root: Path, folder: Path) -> None:
+        self.root = root.resolve()
+        self.folder = folder.resolve()
+        self.note = (self.folder / "notes.md").relative_to(self.root).as_posix()
+        self._assets: set[str] | None = None
+
+    def find(self, src: str) -> str | None:
+        # The picture's path from the notes' folder, or None when it is not in the upload
+        if self._assets is None:
+            self._assets = {
+                path.relative_to(self.root).as_posix()
+                for path in self.root.rglob("*")
+                if path.is_file()
+            }
+        asset = find_asset(src, self.note, self._assets)
+        if asset is None:
+            return None
+        start = PurePosixPath(self.note).parent.as_posix()
+        return posixpath.relpath(asset, start or ".")
+
+
+def _parser(spoken: dict[str, str], files: Files) -> MarkdownIt:
     parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
     parser.use(front_matter_plugin)
     parser.use(dollarmath_plugin, double_inline=True)
     parser.use(footnote_plugin)
     parser.use(tasklists_plugin)
+    parser.use(obsidian_plugin)
     guard_maths_blocks(parser)
     fence = parser.renderer.rules.get("fence")
 
@@ -83,6 +126,25 @@ def _parser(spoken: dict[str, str]) -> MarkdownIt:
             return _maths(token.content, True, spoken)
         return fence(tokens, index, options, env)
 
+    def embed(renderer, tokens, index, options, env):
+        # An Obsidian picture shown as a picture; another note or file only by its name
+        token = tokens[index]
+        target = str(token.meta["target"])
+        if not is_image(target):
+            return html.escape(PurePosixPath(target.split("#", 1)[0]).name or target)
+        alt, width = embed_parts(str(token.meta["extra"]))
+        src = files.find(target) or target
+        size = f' width="{width}"' if width else ""
+        return (
+            f'<img src="{html.escape(quote(src, safe="/"))}" alt="{html.escape(alt or "")}"{size}>'
+        )
+
+    def wikilink(renderer, tokens, index, options, env):
+        # A link to another note reads as its name; that note is not part of this page
+        return html.escape(wikilink_words(tokens[index]))
+
+    parser.add_render_rule("obsidian_embed", embed)
+    parser.add_render_rule("wikilink", wikilink)
     parser.add_render_rule("math_inline", inline)
     parser.add_render_rule("math_inline_double", displayed)
     parser.add_render_rule("math_block", block)
@@ -111,12 +173,15 @@ def _maths(tex: str, display: bool, spoken: dict[str, str], inside: bool = False
     return mathml
 
 
-def _embedded(match: re.Match[str], folder: Path) -> str:
+def _embedded(match: re.Match[str], files: Files) -> str:
     src = html.unescape(match.group(2))
     if src.startswith(("http://", "https://", "data:")):
         return match.group(0)
-    path = (folder / src.split("?", 1)[0].split("#", 1)[0]).resolve()
-    if not path.is_file() or folder.resolve() not in path.parents:
+    found = files.find(src)
+    if found is None:
+        return match.group(0)
+    path = (files.folder / found).resolve()
+    if not path.is_file() or files.root not in path.parents:
         return match.group(0)
     kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     data = base64.b64encode(path.read_bytes()).decode("ascii")

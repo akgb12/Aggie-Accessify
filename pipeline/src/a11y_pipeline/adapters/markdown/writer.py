@@ -1,7 +1,11 @@
 import difflib
+import posixpath
 import re
 from dataclasses import dataclass
+from pathlib import PurePosixPath
+from urllib.parse import quote, unquote
 
+from a11y_pipeline.adapters.markdown.obsidian import WIKI, split_alt_size
 from a11y_pipeline.adapters.markdown.parser import HTML_IMG, parse_markdown
 from a11y_pipeline.adapters.pptx.writer import decorative_now
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
@@ -14,6 +18,10 @@ from a11y_pipeline.synthesis.plan import OutputOperation
 
 ATX = re.compile(r"^( {0,3})(#{1,6})(\s+|$)")
 EMPHASIS_LINE = re.compile(r"^(\s*)(\*\*|__|\*|_)(.+?)\2(\s*)$")
+# A picture written inline, "![alt](path)", or by reference, "![alt][label]" or "![alt]"
+INLINE_IMAGE = re.compile(r"!\[((?:\\.|[^\]\\])*)\]\(\s*(<[^>\n]*>|[^\s)]+)")
+REFERENCE_IMAGE = re.compile(r"!\[((?:\\.|[^\]\\])*)\](?:\[((?:\\.|[^\]\\])*)\])?(?![(\[:])")
+DEFINITION = re.compile(r"^ {0,3}\[((?:\\.|[^\]\\])+)\]:\s*(<[^>\n]*>|\S+)", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -49,6 +57,10 @@ def write_markdown(source: str, ir: DocumentIR) -> WrittenMarkdown:
     operations: list[OutputOperation] = []
     issues: list[Issue] = []
     levels = heading_levels(ir)
+    definitions = {
+        _label(match.group(1)): _destination(match.group(2))
+        for match in DEFINITION.finditer(source)
+    }
     for element in ir.elements.values():
         start, end = element.attrs.get("lines", [0, 0])
         if element.id in levels:
@@ -61,7 +73,7 @@ def write_markdown(source: str, ir: DocumentIR) -> WrittenMarkdown:
             alt = _new_alt(element)
             if alt is None:
                 continue
-            if _set_alt(lines, start, end, element, alt):
+            if _set_alt(lines, start, end, element, alt, ir.main_file, definitions):
                 operations.append(_operation(element, "set_alt_text", {"alt": alt}))
             else:
                 issues.append(
@@ -108,8 +120,10 @@ def verify_markdown(original: str, updated: str, ir: DocumentIR, main_file: str)
                 if element.subtype == "document_outline":
                     continue
                 if element.semantic_type == "figure":
-                    # The same pictures, in the same places; only their descriptions change
-                    found.append(("figure", str(element.attrs.get("src", ""))))
+                    # The same pictures, in the same places; only their descriptions change, and
+                    # an Obsidian picture is now written by its path
+                    name = PurePosixPath(unquote(str(element.attrs.get("src", "")))).name
+                    found.append(("figure", name.lower()))
                     continue
                 kind = element.semantic_type
                 if kind == "paragraph" and element.source.line_start in promote:
@@ -169,27 +183,86 @@ def _set_heading(lines: list[str], element: Element, level: int) -> bool:
     return True
 
 
-def _set_alt(lines: list[str], start: int, end: int, element: Element, alt: str) -> bool:
+def _set_alt(
+    lines: list[str],
+    start: int,
+    end: int,
+    element: Element,
+    alt: str,
+    main_file: str,
+    definitions: dict[str, str],
+) -> bool:
     src = str(element.attrs.get("src", ""))
     occurrence = int(element.attrs.get("occurrence", 0))
     block = "\n".join(lines[start:end])
-    if element.attrs.get("syntax") == "html":
+    syntax = element.attrs.get("syntax")
+    if syntax == "html":
         tags = [match for match in HTML_IMG.finditer(block) if _src(match.group(0)) == src]
         if occurrence >= len(tags):
             return False
         match = tags[occurrence]
-        tag = _with_alt(match.group(0), alt)
-        block = block[: match.start()] + tag + block[match.end() :]
+        block = block[: match.start()] + _with_alt(match.group(0), alt) + block[match.end() :]
+    elif syntax == "obsidian":
+        # "![[shot.png|300]]" becomes "![description|300](attachments/shot.png)", which
+        # Obsidian shows the same way and every other Markdown reader shows too
+        asset = element.attrs.get("asset")
+        embeds = [
+            match
+            for match in WIKI.finditer(block)
+            if match.group(1) and match.group(2).strip().rstrip("\\").strip() == src
+        ]
+        if asset is None or occurrence >= len(embeds):
+            return False
+        match = embeds[occurrence]
+        folder = PurePosixPath(main_file).parent.as_posix()
+        path = quote(posixpath.relpath(str(asset), folder or "."), safe="/")
+        width = element.attrs.get("width")
+        words = _escaped(alt) + (f"|{width}" if width else "")
+        block = block[: match.start()] + f"![{words}]({path})" + block[match.end() :]
     else:
-        pattern = re.compile(r"!\[((?:\\.|[^\]\\])*)\]\(\s*<?" + re.escape(src) + r">?")
-        found = list(pattern.finditer(block))
+        found = _markdown_images(block, src, definitions)
         if occurrence >= len(found):
             return False
-        match = found[occurrence]
-        escaped = alt.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-        block = block[: match.start(1)] + escaped + block[match.end(1) :]
+        at, after, written, named_by_alt = found[occurrence]
+        _, width = split_alt_size(written)
+        words = _escaped(alt) + (f"|{width}" if width is not None else "")
+        if named_by_alt:
+            # "![label]" and "![label][]" name their reference by the alt text, so the label
+            # is kept as its own
+            block = block[:at] + f"![{words}][{written}]" + block[after:]
+        else:
+            block = block[: at + 2] + words + block[at + 2 + len(written) :]
     lines[start:end] = block.split("\n")
     return True
+
+
+def _markdown_images(
+    block: str, src: str, definitions: dict[str, str]
+) -> list[tuple[int, int, str, bool]]:
+    # Where each picture showing src starts and ends, its alt text as written, and whether
+    # its alt text is also the name of its reference
+    wanted = unquote(src)
+    found: list[tuple[int, int, str, bool]] = []
+    for match in INLINE_IMAGE.finditer(block):
+        if _destination(match.group(2)) == wanted:
+            found.append((match.start(), match.end(), match.group(1), False))
+    for match in REFERENCE_IMAGE.finditer(block):
+        label = match.group(2)
+        if definitions.get(_label(label or match.group(1))) == wanted:
+            found.append((match.start(), match.end(), match.group(1), not label))
+    return sorted(found)
+
+
+def _destination(written: str) -> str:
+    return unquote(written.strip().removeprefix("<").removesuffix(">"))
+
+
+def _label(label: str) -> str:
+    return " ".join(label.split()).casefold()
+
+
+def _escaped(alt: str) -> str:
+    return alt.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
 
 
 def _src(tag: str) -> str:

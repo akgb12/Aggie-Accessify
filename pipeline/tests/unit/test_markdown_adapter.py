@@ -7,7 +7,7 @@ from a11y_pipeline.adapters import adapter_name_for
 from a11y_pipeline.adapters.markdown.html import render_page
 from a11y_pipeline.adapters.markdown.parser import parse_markdown
 from a11y_pipeline.adapters.markdown.writer import verify_markdown, write_markdown
-from a11y_pipeline.bundle.mainfile import list_main_files
+from a11y_pipeline.bundle.mainfile import is_notes_path, list_main_files
 from a11y_pipeline.cli import _good_fake_response
 from a11y_pipeline.config import Settings
 from a11y_pipeline.evaluation.html_checks import check_html
@@ -196,3 +196,94 @@ def test_a_picture_on_the_web_without_a_description_is_reported() -> None:
         "link_without_text",
         "remote_image_not_described",
     ]
+
+
+VAULT_NOTE = """# Week 3
+
+Some ==key== words, as [[Week 2|last week]] showed. %%remember to add the proof%%
+
+![[Pasted image 20261120143000.png]]
+
+![[queue.png|400]]
+
+![[stack.png|Stack of three plates|300]]
+
+![[Week 2]]
+
+> [!tip] Remember
+> A queue is first in, first out.
+
+![|250](attachments/Pasted%20image%202.png)
+
+![][tree] and ![tree]
+
+[tree]: <attachments/tree diagram.png>
+
+Breadth first search ^bfs-def
+"""
+VAULT_FILES = {
+    "attachments/Pasted image 20261120143000.png",
+    "attachments/queue.png",
+    "stack.png",
+    "attachments/Pasted image 2.png",
+    "attachments/tree diagram.png",
+}
+
+
+def test_obsidian_notes_are_read_as_obsidian_shows_them() -> None:
+    document = parse_markdown(VAULT_NOTE, "notes/week3.md", VAULT_FILES)
+    elements = _elements(document)
+    figures = [e for e in elements if e.semantic_type == "figure"]
+    # Pictures are found by their name anywhere in the vault, with their width
+    assert [(f.attrs["asset"], f.attrs["width"], f.accessibility.status) for f in figures] == [
+        ("attachments/Pasted image 20261120143000.png", None, "needs_description"),
+        ("attachments/queue.png", 400, "needs_description"),
+        ("stack.png", 300, "done"),
+        ("attachments/Pasted image 2.png", None, "needs_description"),
+        ("attachments/tree diagram.png", None, "needs_description"),
+        ("attachments/tree diagram.png", None, "done"),
+    ]
+    texts = [e.content.get("text") for e in elements if e.semantic_type == "paragraph"]
+    # Links read as their names; comments, block ids and callout markers are never shown
+    assert "Some key words, as last week showed." in texts
+    assert "Remember A queue is first in, first out." in texts
+    assert "Breadth first search" in texts
+    assert [i.code for i in document.issues] == ["embedded_file_not_shown"]
+
+
+def test_obsidian_pictures_get_their_descriptions_in_markdown_every_reader_shows() -> None:
+    document = parse_markdown(VAULT_NOTE, "notes/week3.md", VAULT_FILES)
+    for figure in _elements(document):
+        if figure.semantic_type == "figure" and not figure.accessibility.locked:
+            figure.accessibility.alt_text = "A diagram"
+            figure.accessibility.status = "model_generated"
+    written = write_markdown(VAULT_NOTE, document)
+    assert written.issues == []
+    assert "![A diagram](../attachments/Pasted%20image%2020261120143000.png)" in written.text
+    # The width is kept, and the author's own description stays as written
+    assert "![A diagram|400](../attachments/queue.png)" in written.text
+    assert "![[stack.png|Stack of three plates|300]]" in written.text
+    assert "![A diagram|250](attachments/Pasted%20image%202.png)" in written.text
+    # A reference named by its alt text keeps its name
+    assert "![A diagram][tree] and ![tree]" in written.text
+    assert verify_markdown(VAULT_NOTE, written.text, document, "notes/week3.md") == []
+
+
+def test_the_web_page_shows_obsidian_notes_as_obsidian_does(tmp_path: Path) -> None:
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "attachments").mkdir()
+    for name in VAULT_FILES:
+        Image.new("RGB", (4, 4), "red").save(tmp_path / name)
+    page = render_page(VAULT_NOTE, tmp_path / "notes", "Week 3", "en", {}, tmp_path)
+    assert page.count('src="data:image/png;base64,') == 6
+    assert 'alt="Stack of three plates" width="300"' in page
+    assert "<mark>key</mark>" in page and "<strong>Remember</strong>" in page
+    assert "remember to add the proof" not in page and "^bfs-def" not in page
+    assert "[[" not in page and "[!tip]" not in page
+
+
+def test_a_vaults_own_files_are_not_notes() -> None:
+    assert is_notes_path("week3.md") and is_notes_path("course/lab.qmd")
+    assert not is_notes_path(".trash/old.md")
+    assert not is_notes_path(".obsidian/plugins/tool/README.md")
+    assert not is_notes_path("Drawing 2026-11-20.excalidraw.md")

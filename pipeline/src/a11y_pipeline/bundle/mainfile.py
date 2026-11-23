@@ -1,6 +1,6 @@
 import zipfile
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from pylatexenc.latexwalker import (
     LatexEnvironmentNode,
@@ -133,13 +133,25 @@ def is_markdown_main_file(path: Path) -> bool:
     return b"\x00" not in head
 
 
+def is_notes_path(relative: str) -> bool:
+    # Notes are Markdown files outside hidden folders, such as an Obsidian vault's .obsidian
+    # and .trash, and are not Excalidraw drawings, which Obsidian also saves as Markdown
+    path = PurePosixPath(relative)
+    return (
+        path.suffix.lower() in MARKDOWN_SUFFIXES
+        and not path.name.lower().endswith(".excalidraw.md")
+        and "__MACOSX" not in path.parts
+        and not any(part.startswith(".") for part in path.parts)
+    )
+
+
 def list_markdown_main_files(root: Path) -> list[str]:
     # Markdown is the material only when nothing else is: beside slides, a document or a PDF
     # a README describes them
     return [
         path.relative_to(root).as_posix()
         for path in sorted(root.rglob("*"))
-        if "__MACOSX" not in path.parts and is_markdown_main_file(path)
+        if is_notes_path(path.relative_to(root).as_posix()) and is_markdown_main_file(path)
     ]
 
 

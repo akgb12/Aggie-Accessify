@@ -127,6 +127,7 @@ class MarkdownAdapter:
             page_title(ir, bundle.main_file),
             page_language(ir),
             _spoken(ir),
+            output_root,
         )
         (output_root.parent / "updated.html").write_text(page, encoding="utf-8")
         checks = check_html(page)

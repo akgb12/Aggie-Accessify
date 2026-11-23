@@ -13,6 +13,13 @@ from mdit_py_plugins.front_matter import front_matter_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 
 from a11y_pipeline.adapters.docx.parser import CAPTION, VAGUE_LINK_TEXT
+from a11y_pipeline.adapters.markdown.obsidian import (
+    embed_parts,
+    find_asset,
+    is_image,
+    obsidian_plugin,
+    wikilink_words,
+)
 from a11y_pipeline.adapters.pptx.parser import is_junk_alt
 from a11y_pipeline.adapters.pptx.structure import guess_language
 from a11y_pipeline.ir.ids import IdAllocator, container_id, fingerprint_source
@@ -49,21 +56,23 @@ WORD = re.compile(r"[^\W\d_]{2}")
 SENTENCE_ENDS = (".", ",", ";", ":", "!", ")")
 # The outline step is shown at most this many lines that may be headings
 MAX_CANDIDATES = 300
-IMAGE_FILE = re.compile(r"[\w-]+\.(png|jpe?g|gif|svg|webp|bmp)")
 FENCE = re.compile(r"^ {0,3}(```|~~~)")
 # Lines that would start a heading, list, quote or table if they were not inside maths
 BLOCK_START = re.compile(r"^\s*(=+\s*$|-+\s*$|\#|[-+*>|]\s|\d+[.)]\s)")
 HTML_TABLE = re.compile(r"<table\b.*?</table>", re.IGNORECASE | re.DOTALL)
+# An Obsidian block id at the end of a line, such as " ^a1b2c3", which is never shown
+BLOCK_ID = re.compile(r"(?:^|\s+)\^[\w-]*[A-Za-z][\w-]*\s*$")
 
 
 def markdown_parser() -> MarkdownIt:
     # CommonMark with the extensions course notes use: GitHub tables and strikethrough, task
-    # lists, footnotes, front matter and $ maths
+    # lists, footnotes, front matter, $ maths and what Obsidian adds
     parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
     parser.use(front_matter_plugin)
     parser.use(dollarmath_plugin, double_inline=True)
     parser.use(footnote_plugin)
     parser.use(tasklists_plugin)
+    parser.use(obsidian_plugin)
     guard_maths_blocks(parser)
     return parser
 
@@ -165,11 +174,49 @@ def protect_maths(source: str) -> str:
     return "\n".join(lines)
 
 
+def hide_comments(source: str) -> str:
+    # What Obsidian never shows: comments between "%%" and block ids at the ends of lines.
+    # Code and maths are left alone, and the line count is kept.
+    lines = source.split("\n")
+    fenced = in_comment = open_maths = False
+    for number, line in enumerate(lines):
+        if not in_comment and FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if open_maths and not in_comment:
+            open_maths = not _toggles_maths(line)
+            continue
+        kept: list[str] = []
+        rest = line
+        while rest:
+            mark = rest.find("%%")
+            if mark < 0:
+                if not in_comment:
+                    kept.append(rest)
+                break
+            if not in_comment:
+                kept.append(rest[:mark])
+            rest = rest[mark + 2 :]
+            in_comment = not in_comment
+        shown = "".join(kept)
+        if shown != line or BLOCK_ID.search(shown):
+            lines[number] = BLOCK_ID.sub("", shown)
+        if _toggles_maths(shown):
+            open_maths = not open_maths
+    return "\n".join(lines)
+
+
+def _toggles_maths(line: str) -> bool:
+    return line.strip() == "$$" or line.count("$$") % 2 == 1
+
+
 def parse_markdown(source: str, main_file: str, assets: set[str]) -> DocumentIR:
     # The document model of one Markdown file; assets are the bundle's other files, so a
     # picture whose file was not uploaded is known
     lines = source.split("\n")
-    tokens = markdown_parser().parse(protect_maths(source))
+    tokens = markdown_parser().parse(protect_maths(hide_comments(source)))
     builder = _Builder(main_file, lines)
     metadata: dict[str, str] = {}
     _read_blocks(tokens, builder, metadata, assets, main_file)
@@ -353,6 +400,8 @@ def _inline_findings(
                     assets,
                     main_file,
                 )
+        elif child.type == "obsidian_embed":
+            _embed(child, builder, owner, assets, main_file)
         elif child.type == "link_open":
             _link(child, inline, builder, owner)
         elif child.type == "math_inline_double":
@@ -369,6 +418,31 @@ def _inline_findings(
             )
 
 
+def _embed(
+    token: Token, builder: _Builder, owner: Element, assets: set[str], main_file: str
+) -> None:
+    # "![[shot.png]]" is a picture; "![[Other note]]" shows another note or file, which the
+    # web page can only name
+    target = str(token.meta["target"])
+    if is_image(target):
+        alt, width = embed_parts(str(token.meta["extra"]))
+        _figure(builder, owner, target, alt, "obsidian", assets, main_file, width)
+        return
+    line = owner.attrs["lines"][0] + 1
+    builder.issues.append(
+        Issue(
+            element_id=owner.id,
+            code="embedded_file_not_shown",
+            severity="warning",
+            message=(
+                f"Line {line} shows {target} inside these notes. The web page names it but "
+                "cannot show what is in it; copy what matters into these notes."
+            ),
+            details={"line": line, "target": target},
+        )
+    )
+
+
 def _figure(
     builder: _Builder,
     owner: Element,
@@ -377,6 +451,7 @@ def _figure(
     syntax: str,
     assets: set[str],
     main_file: str,
+    width: int | None = None,
 ) -> None:
     lines = (owner.attrs["lines"][0], owner.attrs["lines"][1])
     occurrence = sum(
@@ -386,8 +461,8 @@ def _figure(
         and element.attrs.get("src") == src
         and element.attrs.get("lines") == list(lines)
     )
-    resolved = _resolve(src, main_file)
-    found = resolved in assets
+    resolved = find_asset(src, main_file, assets)
+    found = resolved is not None
     remote = src.startswith(("http://", "https://", "data:"))
     text = (alt or "").strip()
     usable = bool(text) and not is_junk_alt(text) and not _is_file_name(text, src)
@@ -396,7 +471,8 @@ def _figure(
         status = "missing_asset"
     attrs = {
         "src": src,
-        "asset": resolved if found else None,
+        "asset": resolved,
+        "width": width,
         "remote": remote,
         "syntax": syntax,
         "occurrence": occurrence,
@@ -690,20 +766,6 @@ def _nearby(builder: _Builder, owner: Element) -> list[str]:
     return [text[:400] for text in texts[-NEARBY_BLOCKS - 1 :]]
 
 
-def _resolve(src: str, main_file: str) -> str:
-    # A picture's path relative to the bundle root
-    path = src.split("#", 1)[0].split("?", 1)[0]
-    folder = PurePosixPath(main_file).parent
-    parts: list[str] = []
-    for part in (folder / path).parts:
-        if part == "..":
-            if parts:
-                parts.pop()
-        elif part not in {".", ""}:
-            parts.append(part)
-    return "/".join(parts)
-
-
 def _is_file_name(text: str, src: str) -> bool:
     name = PurePosixPath(src.split("?", 1)[0]).name.lower()
     stem = name.rsplit(".", 1)[0]
@@ -733,6 +795,8 @@ def _plain_children(children: list[Token]) -> str:
             words.append(child.content)
         elif child.type == "math_inline" or child.type == "math_inline_double":
             words.append(child.content)
+        elif child.type == "wikilink":
+            words.append(wikilink_words(child))
         elif child.type in {"softbreak", "hardbreak"}:
             words.append(" ")
     # A picture's alt text is its figure's, not the words of the paragraph around it
