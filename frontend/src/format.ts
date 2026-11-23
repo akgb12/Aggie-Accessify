@@ -61,7 +61,7 @@ export function fileKind(
   if (extension === 'pptx') return 'deck'
   if (extension === 'docx') return 'document'
   if (extension === 'pdf') return 'pdf'
-  if (['md', 'markdown', 'qmd', 'rmd'].includes(extension)) return 'notes'
+  if (['md', 'markdown', 'qmd', 'rmd', 'txt', 'text'].includes(extension)) return 'notes'
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'eps', 'webp'].includes(extension)) return 'image'
   if (['sty', 'cls', 'bst', 'bib'].includes(extension)) return 'style'
   return 'other'
@@ -72,13 +72,14 @@ export function materialName(path: string): string {
   const lower = path.toLowerCase()
   if (lower.endsWith('.docx')) return 'your document'
   if (lower.endsWith('.pdf')) return 'your PDF'
-  if (/\.(md|markdown|qmd|rmd)$/.test(lower)) return 'your notes'
+  if (/\.(md|markdown|qmd|rmd|txt|text)$/.test(lower)) return 'your notes'
   return 'your slides'
 }
 
-// A Word document or Markdown file, or a PDF of pages rather than slides, is read as pages
+// A Word document, notes in Markdown or plain text, or a PDF of pages rather than slides, is
+// read as pages
 export function readsAsPages(review: { source_format: string; containers: { kind: string }[] }): boolean {
-  if (review.source_format === 'docx' || review.source_format === 'markdown') return true
+  if (['docx', 'markdown', 'text'].includes(review.source_format)) return true
   return review.source_format === 'pdf' && review.containers[0]?.kind !== 'slide'
 }
 

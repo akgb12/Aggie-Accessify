@@ -102,7 +102,7 @@ export default function ProjectsPage() {
           action={newProject}
         >
           A project holds the materials for one lecture or course. You will upload PDFs, .pptx decks, .docx
-          documents, Markdown notes or a .zip of your Beamer slides next.
+          documents, notes (.md or .txt) or a .zip of your Beamer slides next.
         </EmptyState>
       )}
 

@@ -195,6 +195,19 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Table columns have no names',
     explanation: 'The header row is empty, so a screen reader cannot say which column a cell is in.',
   },
+  structure_not_read: {
+    title: 'Layout could not be read',
+    explanation:
+      'The headings, lists and tables of this text file could not be told apart safely, so its text is kept as it is. Mark headings by underlining them with = or - signs.',
+  },
+  structure_not_written: {
+    title: 'Structure could not be written',
+    explanation: 'The headings, lists and tables could not be written without changing the text, so the text is kept as it is.',
+  },
+  encoding_repaired: {
+    title: 'Garbled characters were repaired',
+    explanation: 'Some characters had been saved in two encodings at once, such as â€™ for ’. They were put back.',
+  },
   embedded_file_not_shown: {
     title: 'Embedded note or file is not shown',
     explanation:
@@ -263,7 +276,7 @@ export function severityWord(severity: string): string {
 export function issueWhere(issue: ReviewIssue): string | null {
   const page = issue.details?.page
   if (typeof page === 'number') return `Page ${page}`
-  // Text files such as Markdown have lines, not pages
+  // Text files such as Markdown and plain text have lines, not pages
   const line = issue.details?.line
   if (typeof line === 'number') return `Line ${line}`
   const quoted = issue.details?.quoted_label

@@ -75,6 +75,7 @@ describe('fileKind and shortElementId', () => {
     expect(fileKind('Figures/takejob.PDF')).toBe('pdf')
     expect(fileKind('notes/week1.md')).toBe('notes')
     expect(fileKind('lab.qmd')).toBe('notes')
+    expect(fileKind('week2.txt')).toBe('notes')
     expect(fileKind('Figures/cnn.png')).toBe('image')
     expect(fileKind('comment.sty')).toBe('style')
     expect(fileKind('README')).toBe('other')
