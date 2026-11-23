@@ -9,7 +9,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 from a11y_pipeline.adapters.base import PreparedDocument, WrittenDocument
 from a11y_pipeline.adapters.docx import _outline_input
-from a11y_pipeline.adapters.markdown import _section_titles, page_language, page_title
+from a11y_pipeline.adapters.markdown import (
+    _section_titles,
+    outline_issues,
+    page_language,
+    page_title,
+)
 from a11y_pipeline.adapters.markdown.html import render_page
 from a11y_pipeline.adapters.pptx.preflight import PptxPreflightIssue, PptxPreflightResult
 from a11y_pipeline.adapters.text.parser import parse_text
@@ -132,7 +137,7 @@ class TextAdapter:
         return WrittenDocument(
             project_root=output_root,
             diff_path=diff_path,
-            issues=list(written.issues),
+            issues=[*written.issues, *outline_issues(ir)],
             operations=written.operations,
             pixel_check=PixelCheck(
                 identical=True, original_pages=0, candidate_pages=0, different_pages=[]

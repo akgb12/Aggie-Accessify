@@ -109,7 +109,7 @@ class MarkdownAdapter:
         source_path = bundle.root / bundle.main_file
         original = source_path.read_text(encoding="utf-8")
         written = write_markdown(original, ir)
-        issues = list(written.issues)
+        issues = [*written.issues, *outline_issues(ir)]
         found = verify_markdown(original, written.text, ir, bundle.main_file)
         text, operations = written.text, written.operations
         if found:
@@ -141,6 +141,25 @@ class MarkdownAdapter:
                 identical=not found, original_pages=0, candidate_pages=0, different_pages=[]
             ),
         )
+
+
+def outline_issues(ir: DocumentIR) -> list[Issue]:
+    # The outline step could not decide which lines are headings, so none was made one
+    outline = next((e for e in ir.elements.values() if e.subtype == "document_outline"), None)
+    if outline is None or outline.accessibility.status != "failed":
+        return []
+    return [
+        Issue(
+            element_id=outline.id,
+            code="outline_failed",
+            severity="warning",
+            message=(
+                "Which lines are headings could not be decided this time, so lines that look like "
+                "headings were left as text. Run it again, or mark headings yourself."
+            ),
+            details={},
+        )
+    ]
 
 
 def page_title(ir: DocumentIR, main_file: str) -> str:
