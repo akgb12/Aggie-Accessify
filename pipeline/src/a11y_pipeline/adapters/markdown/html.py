@@ -63,7 +63,7 @@ def render_page(
     files = Files(root, folder)
     parser = _parser(spoken, files)
     body = parser.render(protect_maths(hide_comments(markdown)))
-    body = re.sub(r"<th(?=[\s>])", '<th scope="col"', body)
+    body = re.sub(r"<th(?![^>]*\bscope=)(?=[\s>])", '<th scope="col"', body)
     body = body.replace("<pre>", '<pre tabindex="0">')
     body = IMG_SRC.sub(lambda match: _embedded(match, files), body)
     if not re.search(r"<h1[\s>]", body):

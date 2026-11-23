@@ -1,11 +1,12 @@
 import difflib
+import html
 import re
 from dataclasses import dataclass, field
 
 from a11y_pipeline.adapters.markdown.parser import parse_markdown
 from a11y_pipeline.adapters.markdown.writer import heading_levels
 from a11y_pipeline.adapters.pptx.writer import decorative_now
-from a11y_pipeline.adapters.text.parser import INLINE_TEX, URL
+from a11y_pipeline.adapters.text.parser import INLINE_DISPLAY, INLINE_TEX, URL
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
 from a11y_pipeline.synthesis.plan import OutputOperation
 
@@ -168,10 +169,7 @@ class _Lists:
                 lines = [f"{number} {lines[0]}", *lines[1:]] if lines else [number]
                 words = f"{number} {words}"
         self.columns.append(indent + len(marker) + 1)
-        pad = " " * (indent + len(marker) + 1)
-        body = [escape(line, start=index == 0) for index, line in enumerate(lines)] or [""]
-        chunk = " " * indent + f"{marker} {body[0]}"
-        chunk += "".join(f"\n{pad}{line}" for line in body[1:])
+        chunk = " " * indent + f"{marker} {escape(' '.join(lines), start=True)}"
         draft.add(chunk, "\n" if tight else "\n\n")
         draft.expected.append((element.id, "list_item", _norm(words)))
 
@@ -192,6 +190,20 @@ def _heading(draft: _Draft, element: Element, level: int, escape) -> None:
 def _block(draft: _Draft, element: Element, escape, safe: bool) -> None:
     kind = element.semantic_type
     lines = [str(line) for line in element.attrs.get("source_lines", [])]
+    if kind == "table" and not safe and element.attrs.get("headers") == "first_column":
+        # Labels and their values: each label heads its row, which Markdown cannot say, so the
+        # table is written in HTML, which Markdown readers show
+        rows = [[str(cell) for cell in row] for row in element.attrs.get("rows", [])]
+        body = "\n".join(
+            "<tr>"
+            + f'<th scope="row">{html.escape(row[0])}</th>'
+            + "".join(f"<td>{html.escape(cell)}</td>" for cell in row[1:])
+            + "</tr>"
+            for row in rows
+        )
+        draft.add(f"<table>\n<tbody>\n{body}\n</tbody>\n</table>")
+        draft.expected.append((element.id, "paragraph", ""))
+        return
     if kind == "table" and not safe:
         rows = [[str(cell) for cell in row] for row in element.attrs.get("rows", [])]
         width = max(len(row) for row in rows)
@@ -241,10 +253,12 @@ def _block(draft: _Draft, element: Element, escape, safe: bool) -> None:
 
 
 def _lines(draft: _Draft, element: Element, lines: list[str], escape, breaks: bool) -> None:
-    # A paragraph's lines as the file had them; lines broken on purpose stay broken
-    body = [escape(line, start=True) for line in lines]
-    join = "\\\n" if breaks else "\n"
-    draft.add(join.join(body))
+    # Lines broken on purpose stay broken; a wrapped paragraph is one line, which Markdown shows
+    # the same way, so maths wrapped over two lines is still read as maths
+    if breaks:
+        draft.add("\\\n".join(escape(line, start=True) for line in lines))
+    else:
+        draft.add(escape(" ".join(lines), start=True))
     draft.expected.append((element.id, "paragraph", _norm(" ".join(lines))))
 
 
@@ -272,7 +286,12 @@ def _escape(text: str, start: bool) -> str:
     for begin, end, kind in _specials(text):
         pieces.append(_escape_plain(text[position:begin]))
         piece = text[begin:end]
-        pieces.append(f"<{piece}>" if kind == "url" else piece)
+        if kind == "url":
+            piece = f"<{piece}>"
+        elif kind == "display":
+            # Displayed maths inside a sentence is shown in the sentence
+            piece = f"${piece[2:-2].strip()}$"
+        pieces.append(piece)
         position = end
     pieces.append(_escape_plain(text[position:]))
     written = "".join(pieces)
@@ -281,7 +300,10 @@ def _escape(text: str, start: bool) -> str:
 
 def _specials(text: str) -> list[tuple[int, int, str]]:
     # "$...$" holding TeX stays maths; a web address becomes a link
-    found = [(m.start(), m.end(), "tex") for m in INLINE_TEX.finditer(text)]
+    found = [(m.start(), m.end(), "display") for m in INLINE_DISPLAY.finditer(text)]
+    for match in INLINE_TEX.finditer(text):
+        if not any(begin <= match.start() < end for begin, end, _ in found):
+            found.append((match.start(), match.end(), "tex"))
     for match in URL.finditer(text):
         url = match.group(0).rstrip(".,;:!?)]}'\"")
         if not url.lower().startswith("http") or re.search(r"[%<>\\`]", url):

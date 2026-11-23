@@ -177,3 +177,66 @@ def test_a_text_run_returns_markdown_and_an_accessible_page(tmp_path: Path) -> N
     assert done.stats.fidelity.value == 100.0
     # The upload itself is left as it was
     assert (done.folder.output_dir / "updated_project" / "notes.txt").read_text() == NOTES
+
+
+def test_tables_are_read_however_their_columns_are_marked() -> None:
+    # pandoc's ruler of dashes, with centred and empty cells
+    ruled = "  Index   Age    Owner\n------- ------ -------\n   1     0.05     0\n   2     0.58\n"
+    (table,) = [e for e in _elements(parse_text(ruled, "t.txt")) if e.semantic_type == "table"]
+    assert table.attrs["rows"] == [["Index", "Age", "Owner"], ["1", "0.05", "0"], ["2", "0.58", ""]]
+    assert table.attrs["headers"] == "first_row"
+    tabs = "Name\tGrade\tLetter\nAda\t95\tA\nAlan Turing\t88\tB\n"
+    (table,) = [e for e in _elements(parse_text(tabs, "t.txt")) if e.semantic_type == "table"]
+    assert table.attrs["rows"][2] == ["Alan Turing", "88", "B"]
+    # Labels and their values: each label heads its row
+    labels = (
+        "Name           Yi Zhou\nEmail          yi.zhou@tamu.edu\nOffice hours   Tuesday, 2pm\n"
+    )
+    document = parse_text(labels, "t.txt")
+    (table,) = [e for e in _elements(document) if e.semantic_type == "table"]
+    assert table.attrs["headers"] == "first_column"
+    written = write_text_markdown(labels, document)
+    assert '<th scope="row">Office hours</th><td>Tuesday, 2pm</td>' in written.text
+    # A command's synopsis and slide columns of bullets are not tables
+    synopsis = "     find [-H | -L | -P] [-f path] path\n     find [-H | -L | -P] -f path\n"
+    assert not [e for e in _elements(parse_text(synopsis, "t.txt")) if e.semantic_type == "table"]
+
+
+def test_maths_is_never_taken_for_a_drawing_or_for_text() -> None:
+    notes = (
+        "The loss is\n\n"
+        "\\ell_{\\text{hinge}}(\\bm{w};\\bm{x},y)\n    =\n\\max\\{0,1-yh_{\\bm{w}}(\\bm{x})\\}.\n\n"
+        "We want $$\\bm{w}^\\star = \\operatorname*{arg\\,max}_{\\bm{w}} \\prod_{i=1}^n\n"
+        "\\mathbb{P}(y_i\\mid \\bm{x}_i;\\bm{w}).$$ which is the estimate.\n\n"
+        "            [root]\n           /      \\\n      [left]      [right]\n"
+        "      /    \\       /    \\\n   [a]    [b]   [c]    [d]\n"
+    )
+    elements = _elements(parse_text(notes, "m.txt"))
+    kinds = [(e.semantic_type, e.subtype) for e in elements]
+    assert kinds == [
+        ("paragraph", None),
+        ("formula", None),
+        ("paragraph", None),
+        ("figure", "text_drawing"),
+    ]
+    written = write_text_markdown(notes, parse_text(notes, "m.txt"))
+    # Maths wrapped over two lines of a sentence stays maths
+    assert "We want $\\bm{w}^\\star" in written.text
+
+
+def test_pages_stray_symbols_and_long_files_are_read_whole() -> None:
+    # A page break ends a block; a symbol pdftotext could not name is dropped
+    pdf_text = "Last line of a slide\n\x0cNext Slide Title\n\nSome words \x01here.\n"
+    decoded = decode_text(pdf_text.encode())
+    assert decoded is not None and "\x01" not in decoded.text
+    elements = _elements(parse_text(decoded.text, "p.txt"))
+    assert [e.content["text"] for e in elements][:2] == ["Last line of a slide", "Next Slide Title"]
+    # Abbreviations do not end a heading's sentence
+    title = parse_text("ML vs. Humans\n\nMachines and people compared on many tasks.\n", "v.txt")
+    assert [e for e in _elements(title) if e.attrs.get("heading_like")]
+    # In a long file the headings that look most like headings reach the outline step
+    lines = "\n\n".join([f"Option {n}" for n in range(400)] + ["ENVIRONMENT", "Text here."])
+    long = parse_text(lines, "l.txt")
+    outline = next(e for e in long.elements.values() if e.subtype == "document_outline")
+    kept = {str(long.elements[e].content["text"]) for e in outline.attrs["candidates"]}
+    assert "ENVIRONMENT" in kept and len(kept) == 300
