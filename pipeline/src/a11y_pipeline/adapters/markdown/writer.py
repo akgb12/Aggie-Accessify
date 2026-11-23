@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from urllib.parse import quote, unquote
 
-from a11y_pipeline.adapters.markdown.obsidian import WIKI, split_alt_size
+from a11y_pipeline.adapters.markdown.obsidian import WIKI, resolve, split_alt_size
 from a11y_pipeline.adapters.markdown.parser import HTML_IMG, parse_markdown
 from a11y_pipeline.adapters.pptx.writer import decorative_now
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
@@ -214,8 +214,7 @@ def _set_alt(
         if asset is None or occurrence >= len(embeds):
             return False
         match = embeds[occurrence]
-        folder = PurePosixPath(main_file).parent.as_posix()
-        path = quote(posixpath.relpath(str(asset), folder or "."), safe="/")
+        path = _path_from(main_file, str(asset))
         width = element.attrs.get("width")
         words = _escaped(alt) + (f"|{width}" if width else "")
         block = block[: match.start()] + f"![{words}]({path})" + block[match.end() :]
@@ -223,13 +222,18 @@ def _set_alt(
         found = _markdown_images(block, src, definitions)
         if occurrence >= len(found):
             return False
-        at, after, written, named_by_alt = found[occurrence]
+        at, after, written, kind = found[occurrence]
         _, width = split_alt_size(written)
         words = _escaped(alt) + (f"|{width}" if width is not None else "")
-        if named_by_alt:
+        asset = element.attrs.get("asset")
+        if kind == "named":
             # "![label]" and "![label][]" name their reference by the alt text, so the label
             # is kept as its own
             block = block[:at] + f"![{words}][{written}]" + block[after:]
+        elif kind == "inline" and asset and resolve(unquote(src), main_file) != asset:
+            # A path only Obsidian can follow, found by the picture's name, is written as the
+            # path every reader follows
+            block = block[:at] + f"![{words}]({_path_from(main_file, str(asset))}" + block[after:]
         else:
             block = block[: at + 2] + words + block[at + 2 + len(written) :]
     lines[start:end] = block.split("\n")
@@ -238,19 +242,26 @@ def _set_alt(
 
 def _markdown_images(
     block: str, src: str, definitions: dict[str, str]
-) -> list[tuple[int, int, str, bool]]:
-    # Where each picture showing src starts and ends, its alt text as written, and whether
-    # its alt text is also the name of its reference
+) -> list[tuple[int, int, str, str]]:
+    # Where each picture showing src starts and ends (up to its path), its alt text as
+    # written, and how it is written: inline, by reference, or named by its alt text
     wanted = unquote(src)
-    found: list[tuple[int, int, str, bool]] = []
+    found: list[tuple[int, int, str, str]] = []
     for match in INLINE_IMAGE.finditer(block):
         if _destination(match.group(2)) == wanted:
-            found.append((match.start(), match.end(), match.group(1), False))
+            found.append((match.start(), match.end(), match.group(1), "inline"))
     for match in REFERENCE_IMAGE.finditer(block):
         label = match.group(2)
         if definitions.get(_label(label or match.group(1))) == wanted:
-            found.append((match.start(), match.end(), match.group(1), not label))
+            found.append(
+                (match.start(), match.end(), match.group(1), "reference" if label else "named")
+            )
     return sorted(found)
+
+
+def _path_from(main_file: str, asset: str) -> str:
+    folder = PurePosixPath(main_file).parent.as_posix()
+    return quote(posixpath.relpath(asset, folder or "."), safe="/")
 
 
 def _destination(written: str) -> str:

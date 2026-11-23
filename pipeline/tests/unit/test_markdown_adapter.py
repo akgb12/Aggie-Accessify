@@ -263,7 +263,8 @@ def test_obsidian_pictures_get_their_descriptions_in_markdown_every_reader_shows
     # The width is kept, and the author's own description stays as written
     assert "![A diagram|400](../attachments/queue.png)" in written.text
     assert "![[stack.png|Stack of three plates|300]]" in written.text
-    assert "![A diagram|250](attachments/Pasted%20image%202.png)" in written.text
+    # A path only Obsidian follows becomes one every reader follows
+    assert "![A diagram|250](../attachments/Pasted%20image%202.png)" in written.text
     # A reference named by its alt text keeps its name
     assert "![A diagram][tree] and ![tree]" in written.text
     assert verify_markdown(VAULT_NOTE, written.text, document, "notes/week3.md") == []
