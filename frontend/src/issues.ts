@@ -195,6 +195,11 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Table columns have no names',
     explanation: 'The header row is empty, so a screen reader cannot say which column a cell is in.',
   },
+  embedded_file_not_shown: {
+    title: 'Embedded note or file is not shown',
+    explanation:
+      'The web page can only name what this line shows from another note or file. Copy what matters into these notes.',
+  },
   frame_without_title: {
     title: 'Embedded frame has no title',
     explanation: 'A screen reader cannot say what the embedded content is. Give the frame a title.',
