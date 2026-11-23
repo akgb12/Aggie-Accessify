@@ -14,6 +14,9 @@ OUTLINE_PROMPT_VERSION = "document_outline_v2"
 OUTLINE_DEFAULT_MODEL = "claude-sonnet-5-5"
 MAX_LEVEL = 6
 MAX_TITLE_WORDS = 20
+# The answer gives a level for every line it is shown, so its length grows with the lines
+TOKENS_PER_LINE = 25
+ANSWER_BASE_TOKENS = 1000
 
 
 class DocumentOutlineCapability:
@@ -51,7 +54,9 @@ class DocumentOutlineCapability:
             output_schema=DocumentOutlineOutput,
             prompt_version=OUTLINE_PROMPT_VERSION,
             element_id=capability_input.element_id,
-            max_tokens=self.max_tokens,
+            max_tokens=max(
+                self.max_tokens, ANSWER_BASE_TOKENS + TOKENS_PER_LINE * len(context["lines"])
+            ),
         )
 
     def run(
