@@ -122,8 +122,12 @@ def _parser(spoken: dict[str, str], files: Files) -> MarkdownIt:
 
     def math_fence(renderer, tokens, index, options, env):
         token = tokens[index]
-        if token.info.strip().lower() == "math":
+        info = token.info.strip().lower()
+        if info == "math":
             return _maths(token.content, True, spoken)
+        if info == "text-diagram":
+            # A drawing made of characters is read from its description just before it
+            return f'<pre class="diagram" aria-hidden="true">{html.escape(token.content)}</pre>\n'
         return fence(tokens, index, options, env)
 
     def embed(renderer, tokens, index, options, env):

@@ -29,8 +29,9 @@ from a11y_pipeline.adapters.tex_beamer.preflight import preflight
 from a11y_pipeline.adapters.tex_beamer.recovery import compile_marked_copy
 from a11y_pipeline.adapters.tex_beamer.working_copy import create_working_copies
 from a11y_pipeline.adapters.tex_beamer.writer import verify_updated_project, write_updated_project
+from a11y_pipeline.adapters.text import TextAdapter
 from a11y_pipeline.bundle.bundle import Bundle
-from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES
+from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES, TEXT_SUFFIXES
 from a11y_pipeline.capabilities.base import FigureDescriptionInput
 from a11y_pipeline.evaluation.concepts import (
     build_figure_concepts,
@@ -234,6 +235,7 @@ ADAPTER_REGISTRY: dict[str, SourceAdapter] = {
     "docx": DocxAdapter(),
     "pdf": PdfAdapter(),
     "markdown": MarkdownAdapter(),
+    "text": TextAdapter(),
 }
 
 
@@ -249,6 +251,8 @@ def adapter_name_for(main_file: str) -> str:
         return "pdf"
     if lower.endswith(MARKDOWN_SUFFIXES):
         return "markdown"
+    if lower.endswith(TEXT_SUFFIXES):
+        return "text"
     return "tex-beamer"
 
 

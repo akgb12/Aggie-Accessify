@@ -43,7 +43,7 @@ def build_report_stats(
     elif ir.source_format == "docx":
         figure_score = selected.scores.get("A") if _has_figures(ir) else None
         accessibility_metrics = docx_accessibility_metrics(ir, figure_score)
-    elif ir.source_format == "markdown":
+    elif ir.source_format in {"markdown", "text"}:
         figure_score = selected.scores.get("A") if _has_figures(ir) else None
         accessibility_metrics = markdown_accessibility_metrics(ir, figure_score)
     elif ir.source_format == "pdf":
@@ -209,7 +209,7 @@ def _figure_preservation_metric(
         return None
     if pixel_check is None or not pixel_check.identical:
         return 0.0
-    if ir.source_format == "markdown":
+    if ir.source_format in {"markdown", "text"}:
         # The written file is read again and holds every picture where it was
         return 100.0
     return mapped / figures * 100.0
