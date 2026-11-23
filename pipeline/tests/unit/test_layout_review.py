@@ -213,7 +213,16 @@ def test_a_formula_found_by_the_review_is_read_aloud_and_text_it_unmakes_is_not(
         [("paragraph", "y = wx + b", {}), ("formula", "Results follow", {})]
     )
     document.elements[container.element_ids[1]].accessibility.status = "needs_description"
-    resolve(document, container, _answer(["formula", "paragraph"]))
+    resolve(document, container, _answer(["formula", "table"]))
     found, text = (document.elements[e] for e in container.element_ids)
     assert (found.semantic_type, found.accessibility.status) == ("formula", "needs_description")
     assert (text.semantic_type, text.accessibility.status) == ("paragraph", "done")
+
+
+def test_a_line_set_in_maths_fonts_stays_an_equation() -> None:
+    from a11y_pipeline.analysis.layout_review import resolve
+
+    document, container = _page([("formula", "y = wx + b", {})])
+    decisions, _ = resolve(document, container, _answer(["paragraph"]))
+    assert document.elements[container.element_ids[0]].semantic_type == "formula"
+    assert decisions[0]["outcome"] == "code_kept"

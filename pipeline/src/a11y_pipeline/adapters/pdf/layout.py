@@ -289,7 +289,17 @@ def _analyze_page(
     if lines and all(piece.invisible for line in lines for piece in line.pieces):
         # Text read from a scan by OCR: its fonts and marks say nothing, so the review looks
         reasons.append("ocr")
-    tables, lines = _tables(number, lines, words, _rules(paths, body), grids, body)
+    drawn = {piece.index for figure in figures for piece in figure}
+    tables, lines = _tables(
+        number,
+        lines,
+        words,
+        _rules([piece for piece in paths if piece.index not in drawn], body),
+        _verticals(paths),
+        [piece.bbox for piece in paths if piece.bbox is not None and piece.index not in drawn],
+        grids,
+        body,
+    )
     blocks.extend(tables)
     if not tables and _looks_tabular([word for line in lines for word in line.words], body):
         reasons.append("table")
@@ -517,6 +527,8 @@ def _tables(
     lines: list[_Line],
     words: dict[int, list[Word]],
     rules: list[Bbox],
+    verticals: list[Bbox],
+    drawings: list[Bbox],
     grids: list[Bbox],
     body: float,
 ) -> tuple[list[Block], list[_Line]]:
@@ -524,7 +536,12 @@ def _tables(
     # whose words fall into columns, is a table. Lines it takes are no longer read as text.
     blocks: list[Block] = []
     remaining = list(lines)
-    for region, inner in [*_ruled_regions(rules, lines), *((grid, []) for grid in grids)]:
+    ruled = [
+        (region, inner)
+        for region, inner in _ruled_regions(rules, lines)
+        if (inner or not _boxed(region, verticals)) and not _crossed(region, drawings)
+    ]
+    for region, inner in [*ruled, *((grid, []) for grid in grids)]:
         inside = [line for line in remaining if _contains(region, *_centre(line.bbox), 2.0)]
         table = _table(inside, words, inner, body)
         if table is None:
@@ -546,6 +563,42 @@ def _tables(
         )
         remaining = [line for line in remaining if line not in inside]
     return blocks, remaining
+
+
+def _verticals(paths: list[Piece]) -> list[Bbox]:
+    return [
+        piece.bbox
+        for piece in paths
+        if piece.bbox is not None
+        and piece.bbox[2] - piece.bbox[0] < 2.5
+        and piece.bbox[3] - piece.bbox[1] > 2.5
+    ]
+
+
+def _boxed(region: Bbox, verticals: list[Bbox]) -> bool:
+    # Two rules closed by lines down both sides frame one thing, as \boxed draws round an
+    # equation; a table's rules have no sides, or lines inside it too
+    def side(x: float) -> bool:
+        return any(
+            abs((v[0] + v[2]) / 2 - x) <= 4 and v[1] <= region[1] + 4 and v[3] >= region[3] - 4
+            for v in verticals
+        )
+
+    return side(region[0]) and side(region[2])
+
+
+def _crossed(region: Bbox, drawings: list[Bbox]) -> bool:
+    # A curve or shape that runs into the region and out past its rules makes it part of a
+    # plot, as the dashed guide lines of a graph are; a table's shading stays inside it
+    for box in drawings:
+        if min(box[2] - box[0], box[3] - box[1]) < 2.5:
+            continue
+        inside = (
+            box[0] < region[2] and box[2] > region[0] and box[1] < region[3] and box[3] > region[1]
+        )
+        if inside and (box[1] < region[1] - 4 or box[3] > region[3] + 4):
+            return True
+    return False
 
 
 def _ruled_regions(rules: list[Bbox], lines: list[_Line]) -> list[tuple[Bbox, list[float]]]:

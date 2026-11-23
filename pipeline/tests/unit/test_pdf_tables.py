@@ -102,3 +102,16 @@ def test_a_table_is_tagged_by_rows_and_cells_and_looks_the_same(tmp_path: Path) 
         assert all(len(cell.K) == 1 for row in table.K for cell in row.K)
         operators = [str(i.operator) for i in pikepdf.parse_content_stream(pdf.pages[0])]
         assert operators.count("TJ") == 12
+
+
+def test_a_boxed_equation_and_a_plot_s_guide_lines_are_not_tables(tmp_path: Path) -> None:
+    sides = "0.5 w 90 320 m 90 420 l S 420 320 m 420 420 l S\n"
+    boxed = _rule(420) + _row(400, ["h", "=", "sign"]) + _row(370, ["w", "+", "b"]) + _rule(320)
+    (tmp_path / "box").mkdir()
+    _, _, layout = _analyze(tmp_path / "box", boxed + sides)
+    assert "table" not in [block.role for block in layout.pages[0].blocks]
+    # A curve rising through two dashed guide lines and past them
+    curve = "1 w 100 250 m 200 300 300 450 420 470 c S\n"
+    (tmp_path / "plot").mkdir()
+    _, _, layout = _analyze(tmp_path / "plot", boxed + curve)
+    assert "table" not in [block.role for block in layout.pages[0].blocks]
