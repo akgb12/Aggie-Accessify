@@ -14,6 +14,7 @@ from a11y_pipeline.evaluation.contrast import (
     required_ratio,
 )
 from a11y_pipeline.evaluation.hidden_labels import HiddenLabelError, WordBox, extract_word_boxes
+from a11y_pipeline.ir.models import Issue
 from a11y_pipeline.render.pages import RenderError, page_size_points, render_pages
 
 # Measure every word drawn on a PDF's pages against what is behind it, for documents whose
@@ -38,6 +39,31 @@ class FaintWord:
     required: float
     colour: RGB
     background: RGB
+
+
+def faint_text_issues(pdf: Path, work: Path, fix: str = "in the source") -> list[Issue]:
+    # One finding per page with text too faint for its background, naming the faintest
+    by_page: dict[int, list[FaintWord]] = {}
+    for word in faint_words(pdf, work):
+        by_page.setdefault(word.page, []).append(word)
+    issues: list[Issue] = []
+    for page, words in sorted(by_page.items()):
+        sample = " ".join(word.text for word in words[:6])
+        lowest = min(words, key=lambda word: word.ratio)
+        issues.append(
+            Issue(
+                element_id=None,
+                code="low_contrast",
+                severity="warning",
+                message=(
+                    f'Text on page {page} is hard to read on its background ("{sample}", '
+                    f"about {lowest.ratio:.1f}:1; at least {lowest.required:g}:1 is needed). "
+                    f"Use a darker or lighter colour {fix}."
+                ),
+                details={"page": page, "ratio": round(lowest.ratio, 2), "words": len(words)},
+            )
+        )
+    return issues
 
 
 def faint_words(pdf: Path, work: Path) -> list[FaintWord]:

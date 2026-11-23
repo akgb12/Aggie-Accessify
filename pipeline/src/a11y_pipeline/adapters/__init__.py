@@ -35,7 +35,7 @@ from a11y_pipeline.evaluation.concepts import (
     infer_tikz_labels,
 )
 from a11y_pipeline.evaluation.hidden_labels import detect_figure_hidden_labels
-from a11y_pipeline.evaluation.page_contrast import FaintWord, faint_words
+from a11y_pipeline.evaluation.page_contrast import faint_text_issues
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
 from a11y_pipeline.render.crop import crop_pdf_bbox
 from a11y_pipeline.render.pixeldiff import compare_pdf_pixels, visual_change_issues
@@ -184,25 +184,7 @@ def _contrast_issues(edits: list[ColourEdit], reference: Path, work: Path) -> li
                 details={"file": edit.file, "line": edit.line, "kind": edit.kind},
             )
         )
-    by_page: dict[int, list[FaintWord]] = {}
-    for word in faint_words(reference, work / "contrast"):
-        by_page.setdefault(word.page, []).append(word)
-    for page, words in sorted(by_page.items()):
-        sample = " ".join(word.text for word in words[:6])
-        lowest = min(words, key=lambda word: word.ratio)
-        issues.append(
-            Issue(
-                element_id=None,
-                code="low_contrast",
-                severity="warning",
-                message=(
-                    f'Text on page {page} is hard to read on its background ("{sample}", '
-                    f"about {lowest.ratio:.1f}:1; at least {lowest.required:g}:1 is needed). "
-                    "Use a darker or lighter colour in the source."
-                ),
-                details={"page": page, "ratio": round(lowest.ratio, 2), "words": len(words)},
-            )
-        )
+    issues.extend(faint_text_issues(reference, work / "contrast"))
     return issues
 
 

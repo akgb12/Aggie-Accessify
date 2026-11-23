@@ -55,3 +55,24 @@ def test_a_link_that_reads_only_here_is_reported(tmp_path: Path) -> None:
     page = text(40, 470, "Resources", size=20) + text(60, 400, "Notes are") + text(130, 400, "here")
     issues = _issues(tmp_path, [page], link=[128, 395, 160, 412])
     assert [(i.code, i.details["text"]) for i in issues] == [("vague_link_text", "here")]
+
+
+def test_faint_text_is_reported_and_left_as_it_looks(tmp_path: Path) -> None:
+    from a11y_pipeline.render.pixeldiff import compare_pdf_pixels
+
+    page = (
+        text(40, 470, "Results", size=20)
+        + "q BT 0.85 g /F1 14 Tf 60 400 Td (Pale grey words on white) Tj ET Q\n"
+        + text(60, 360, "Dark words are fine", size=14)
+    )
+    path = make_pdf(tmp_path / "deck.pdf", [page], size=SLIDE)
+    adapter = get_adapter("pdf")
+    bundle = Bundle.from_path(tmp_path)
+    document = adapter.build_ir(bundle, adapter.preflight(bundle))
+    written = adapter.write_back(
+        bundle, document, tmp_path / "out", tmp_path / "changes.txt", tmp_path / "v", path, 60
+    )
+    faint = [issue for issue in written.issues if issue.code == "low_contrast"]
+    assert len(faint) == 1 and faint[0].details["page"] == 1
+    assert "Pale" in faint[0].message and "Dark" not in faint[0].message
+    assert compare_pdf_pixels(path, tmp_path / "out" / "deck.pdf").identical

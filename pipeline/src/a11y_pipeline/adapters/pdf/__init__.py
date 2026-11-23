@@ -22,6 +22,7 @@ from a11y_pipeline.adapters.rendered_words import DrawnWords
 from a11y_pipeline.bundle.bundle import Bundle
 from a11y_pipeline.capabilities.base import FigureDescriptionInput
 from a11y_pipeline.evaluation.concepts import build_figure_concepts
+from a11y_pipeline.evaluation.page_contrast import faint_text_issues
 from a11y_pipeline.evaluation.verapdf import run_verapdf
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
 from a11y_pipeline.render.crop import crop_pdf_bbox, crop_pdf_boxes
@@ -175,6 +176,12 @@ class PdfAdapter:
                     details={"pass_rate": check.pass_rate},
                 )
             )
+        # Colours cannot change without changing how the PDF looks, so faint text is reported
+        issues.extend(
+            faint_text_issues(
+                original_pdf or source, verification_root / "contrast", "in the original file"
+            )
+        )
         _write_changes(ir, diff_path)
         return WrittenDocument(
             project_root=output_root,
