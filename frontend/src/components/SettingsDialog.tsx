@@ -257,7 +257,7 @@ function DataControls({ onClose }: { onClose: () => void }) {
           label="Delete all projects"
           description="Removes every project, its files and all results. Your account stays."
         >
-          <Button variant="danger" className="border border-red-300" onClick={() => setDialog('projects')}>
+          <Button variant="danger" className="border border-red-300 dark:border-red-900" onClick={() => setDialog('projects')}>
             Delete all
           </Button>
         </Row>

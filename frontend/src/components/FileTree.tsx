@@ -125,7 +125,7 @@ export default function FileTree({ files, targets, latestByFile, selectedFile, o
           type="button"
           onClick={() => onRemove(node.path)}
           aria-label={`Remove ${node.path}`}
-          className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md text-slate-600 opacity-0 hover:bg-red-50 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+          className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md text-slate-600 opacity-0 hover:bg-red-50 hover:text-danger dark:hover:bg-red-950/50 focus-visible:opacity-100 group-hover:opacity-100"
         >
           <X aria-hidden className="h-3.5 w-3.5" />
         </button>

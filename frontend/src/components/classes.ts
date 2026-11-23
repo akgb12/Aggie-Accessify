@@ -15,7 +15,7 @@ export function buttonClasses(variant: ButtonVariant = 'secondary', size: Button
     variant === 'secondary' &&
       'border border-slate-300 bg-background text-slate-800 hover:bg-slate-50 active:bg-slate-100',
     variant === 'ghost' && 'text-slate-700 hover:bg-slate-100 active:bg-slate-200',
-    variant === 'danger' && 'text-danger hover:bg-red-50 active:bg-red-100',
+    variant === 'danger' && 'text-danger hover:bg-red-50 active:bg-red-100 dark:hover:bg-red-950/50 dark:active:bg-red-950',
     variant === 'destructive' && 'bg-danger-fill text-white hover:bg-red-800 active:bg-red-900',
   )
 }

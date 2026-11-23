@@ -71,7 +71,7 @@ export default function FilesPanel({ projectId, data, selectedFile, onSelect, on
             Make all {data.targets.length} accessible
           </button>
         )}
-        {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+        {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         <p className="text-xs text-slate-600">
           Files you can make accessible are shown in maroon. Select one to open it.
         </p>
