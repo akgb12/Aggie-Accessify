@@ -195,6 +195,10 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Table columns have no names',
     explanation: 'The header row is empty, so a screen reader cannot say which column a cell is in.',
   },
+  outline_failed: {
+    title: 'Headings were not decided',
+    explanation: 'Which lines are headings could not be decided this time, so they were left as text. Run it again, or mark headings yourself.',
+  },
   structure_not_read: {
     title: 'Layout could not be read',
     explanation:
