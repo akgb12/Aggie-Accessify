@@ -8,6 +8,7 @@ from a11y_pipeline.bundle.bundle import Bundle
 from a11y_pipeline.bundle.mainfile import (
     MARKDOWN_SUFFIXES,
     OFFICE_SUFFIXES,
+    is_notes_path,
     list_beamer_main_files,
     list_main_files,
 )
@@ -142,7 +143,7 @@ def project_targets(project: Project) -> list[str]:
     pdfs = [] if has_tex else [path for path in paths if path.lower().endswith(".pdf")]
     found = [*beamer, *decks, *pdfs]
     # Markdown is the material only when nothing else is; beside it, a README describes it
-    notes = [path for path in paths if path.lower().endswith(MARKDOWN_SUFFIXES)]
+    notes = [path for path in paths if is_notes_path(path)]
     return sorted(found or notes)
 
 
