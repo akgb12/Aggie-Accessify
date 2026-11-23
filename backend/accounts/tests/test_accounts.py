@@ -41,6 +41,9 @@ def test_register_creates_a_signed_in_account() -> None:
     assert response.json()["preferences"] == {
         "default_effort": "medium",
         "show_demo_options": False,
+        "theme": "system",
+        "text_size": "default",
+        "contrast": "system",
     }
     assert anonymous.get("/api/auth/me").json()["first_name"] == "Jane"
     assert User.objects.get(username="jdoe").password != GOOD_PASSWORD
@@ -160,6 +163,25 @@ def test_preferences_and_name_are_saved(client: Client) -> None:
     bad = client.patch(
         "/api/auth/me",
         data=json.dumps({"preferences": {"default_effort": "baseline"}}),
+        content_type="application/json",
+    )
+    assert bad.status_code == 422
+
+
+@pytest.mark.django_db
+def test_appearance_is_saved_with_the_account(client: Client) -> None:
+    looks = {"theme": "dark", "text_size": "larger", "contrast": "more"}
+    response = client.patch(
+        "/api/auth/me",
+        data=json.dumps({"preferences": looks}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    saved = client.get("/api/auth/me").json()["preferences"]
+    assert {key: saved[key] for key in looks} == looks
+    bad = client.patch(
+        "/api/auth/me",
+        data=json.dumps({"preferences": {"theme": "sepia"}}),
         content_type="application/json",
     )
     assert bad.status_code == 422
