@@ -182,6 +182,11 @@ const WORDING: Record<string, IssueWording> = {
     explanation:
       'This PDF was already tagged. Its tags now follow the page, keeping the descriptions its pictures had and what it marked as decoration.',
   },
+  remote_image_not_described: {
+    title: 'Picture from the web has no description',
+    explanation:
+      'It is not downloaded, so it could not be described. Write a description in its alt text, or upload the picture with your notes.',
+  },
   link_without_text: {
     title: 'Link has no words',
     explanation: 'A screen reader can only read out its web address. Give the link words that say where it goes.',

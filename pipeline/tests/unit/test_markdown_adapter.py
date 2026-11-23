@@ -184,3 +184,11 @@ def test_a_markdown_run_returns_fixed_notes_and_an_accessible_page(tmp_path: Pat
     assert all(check_html(page).values())
     assert done.stats.fidelity.value == 100.0
     assert done.stats.accessibility.applicable_metrics["C"] == 100.0
+
+
+def test_a_picture_on_the_web_without_a_description_is_reported() -> None:
+    source = "# Tool\n\n[![](https://img.example.com/build.svg)](https://ci.example.com)\n"
+    document = parse_markdown(source, "README.md", set())
+    (figure,) = [e for e in _elements(document) if e.semantic_type == "figure"]
+    assert figure.accessibility.status == "missing_asset" and figure.attrs["remote"]
+    assert [issue.code for issue in document.issues] == ["remote_image_not_described"]

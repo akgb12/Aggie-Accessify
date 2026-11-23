@@ -418,7 +418,22 @@ def _figure(
         subtype="image",
         content={},
     )
-    if status == "missing_asset":
+    if status == "missing_asset" and remote:
+        # A picture on the web is not fetched, so its description is the author's to write
+        builder.issues.append(
+            Issue(
+                element_id=None,
+                code="remote_image_not_described",
+                severity="error",
+                message=(
+                    f"The picture {src} on line {lines[0] + 1} is on the web and has no "
+                    "description. Write one in its alt text, or save the picture with your notes "
+                    "and upload it so it can be described."
+                ),
+                details={"src": src, "line": lines[0] + 1},
+            )
+        )
+    elif status == "missing_asset":
         builder.issues.append(
             Issue(
                 element_id=None,
