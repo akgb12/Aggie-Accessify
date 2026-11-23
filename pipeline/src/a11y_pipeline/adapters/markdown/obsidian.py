@@ -18,6 +18,7 @@ WIKI = re.compile(r"(!?)\[\[([^\[\]\n|]+?)(?:\|([^\[\]\n]*))?\]\]")
 SIZE = re.compile(r"^\s*(\d{1,5})(?:x(\d{1,5}))?\s*$")
 # "Alt|300" in a picture's alt text is Obsidian's width
 ALT_SIZE = re.compile(r"^(.*?)\|\s*(\d{1,5})(?:x(\d{1,5}))?\s*$", re.DOTALL)
+LETTER = re.compile(r"[^\W\d_]")
 CALLOUT = re.compile(r"^\[!([\w-]+)\][+-]?[ \t]*")
 
 
@@ -98,7 +99,8 @@ def _wiki(state: StateInline, silent: bool) -> bool:
     if state.src[state.pos] not in "![":
         return False
     match = WIKI.match(state.src, state.pos)
-    if match is None or match.end() > state.posMax:
+    # "[[1, 2]]" is a list of numbers, not a link
+    if match is None or match.end() > state.posMax or not LETTER.search(match.group(2)):
         return False
     if not silent:
         # In a table the "|" is written "\|"
@@ -126,10 +128,13 @@ def _highlight(state: StateInline, silent: bool) -> bool:
     src = state.src
     if not src.startswith("==", start) or start + 2 >= state.posMax:
         return False
-    if src[start + 2].isspace() or src[start + 2] == "=":
+    # "x==y" compares; a highlight starts and ends at the edges of words
+    if src[start + 2].isspace() or src[start + 2] == "=" or (start and src[start - 1].isalnum()):
         return False
     close = src.find("==", start + 3, state.posMax)
-    while close != -1 and src[close - 1].isspace():
+    while close != -1 and (
+        src[close - 1].isspace() or (close + 2 < len(src) and src[close + 2].isalnum())
+    ):
         close = src.find("==", close + 1, state.posMax)
     if close == -1:
         return False

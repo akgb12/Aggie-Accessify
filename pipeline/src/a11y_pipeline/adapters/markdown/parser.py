@@ -61,6 +61,7 @@ FENCE = re.compile(r"^ {0,3}(```|~~~)")
 BLOCK_START = re.compile(r"^\s*(=+\s*$|-+\s*$|\#|[-+*>|]\s|\d+[.)]\s)")
 HTML_TABLE = re.compile(r"<table\b.*?</table>", re.IGNORECASE | re.DOTALL)
 # An Obsidian block id at the end of a line, such as " ^a1b2c3", which is never shown
+INLINE_CODE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
 BLOCK_ID = re.compile(r"(?:^|\s+)\^[\w-]*[A-Za-z][\w-]*\s*$")
 
 
@@ -176,35 +177,44 @@ def protect_maths(source: str) -> str:
 
 def hide_comments(source: str) -> str:
     # What Obsidian never shows: comments between "%%" and block ids at the ends of lines.
-    # Code and maths are left alone, and the line count is kept.
+    # A "%%" in code or maths is text, and one without a partner is text too, so a file that
+    # is not from Obsidian loses nothing. The line count is kept.
     lines = source.split("\n")
-    fenced = in_comment = open_maths = False
+    marks: list[tuple[int, int]] = []
+    shown_lines: set[int] = set()
+    fenced = open_maths = False
     for number, line in enumerate(lines):
-        if not in_comment and FENCE.match(line):
+        if FENCE.match(line):
             fenced = not fenced
             continue
         if fenced:
             continue
-        if open_maths and not in_comment:
+        if open_maths:
             open_maths = not _toggles_maths(line)
             continue
-        kept: list[str] = []
-        rest = line
-        while rest:
-            mark = rest.find("%%")
-            if mark < 0:
-                if not in_comment:
-                    kept.append(rest)
-                break
-            if not in_comment:
-                kept.append(rest[:mark])
-            rest = rest[mark + 2 :]
-            in_comment = not in_comment
-        shown = "".join(kept)
-        if shown != line or BLOCK_ID.search(shown):
-            lines[number] = BLOCK_ID.sub("", shown)
-        if _toggles_maths(shown):
-            open_maths = not open_maths
+        shown_lines.add(number)
+        code = [range(m.start(), m.end()) for m in INLINE_CODE.finditer(line)]
+        marks.extend(
+            (number, m.start())
+            for m in re.finditer("%%", line)
+            if not any(m.start() in span for span in code)
+        )
+        if _toggles_maths(line):
+            open_maths = True
+    if len(marks) % 2:
+        marks.pop()
+    hidden: dict[int, list[tuple[int, int]]] = {}
+    for (first, start), (last, end) in zip(marks[::2], marks[1::2], strict=True):
+        for number in range(first, last + 1):
+            begin = start if number == first else 0
+            stop = end + 2 if number == last else len(lines[number])
+            hidden.setdefault(number, []).append((begin, stop))
+    for number in shown_lines:
+        line = lines[number]
+        for begin, stop in sorted(hidden.get(number, []), reverse=True):
+            line = line[:begin] + line[stop:]
+        if line != lines[number] or BLOCK_ID.search(line):
+            lines[number] = BLOCK_ID.sub("", line)
     return "\n".join(lines)
 
 

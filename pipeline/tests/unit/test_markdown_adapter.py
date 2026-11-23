@@ -287,3 +287,13 @@ def test_a_vaults_own_files_are_not_notes() -> None:
     assert not is_notes_path(".trash/old.md")
     assert not is_notes_path(".obsidian/plugins/tool/README.md")
     assert not is_notes_path("Drawing 2026-11-20.excalidraw.md")
+
+
+def test_markdown_that_is_not_from_obsidian_loses_nothing() -> None:
+    # A "%%" in code or without a partner, numbers in double brackets and comparisons stay
+    source = "| `%%` | percent |\n|---|---|\n| a | b |\n\nRate 50 %% of [[1, 2]] when x==y==z.\n"
+    document = parse_markdown(source, "README.md", set())
+    texts = [e.content.get("text") for e in _elements(document)]
+    assert "Rate 50 %% of [[1, 2]] when x==y==z." in texts
+    (table,) = [e for e in _elements(document) if e.semantic_type == "table"]
+    assert table.attrs["rows"][0] == ["%%", "percent"]
