@@ -45,8 +45,8 @@ EMPHASIS_PARTS = {
 }  # fmt: skip
 # A heading has at least one word, not only numbers or symbols
 WORD = re.compile(r"[^\W\d_]{2}")
-# A line that ends like this is a sentence, not a heading
-SENTENCE_ENDS = (".", ",", ";", ":", "?", "!", ")")
+# A line that ends like this is a sentence, not a heading; a heading may ask a question
+SENTENCE_ENDS = (".", ",", ";", ":", "!", ")")
 # The outline step is shown at most this many lines that may be headings
 MAX_CANDIDATES = 300
 IMAGE_FILE = re.compile(r"[\w-]+\.(png|jpe?g|gif|svg|webp|bmp)")
@@ -305,7 +305,7 @@ def _paragraph(
     )
     plain = (
         bool(children)
-        and all(child.type in {"text", "code_inline"} for child in children)
+        and all(child.type in {"text", "code_inline", "math_inline"} for child in children)
         and not text.rstrip().endswith(SENTENCE_ENDS)
     )
     one_line = lines[1] - lines[0] == 1
@@ -580,6 +580,7 @@ def _html_block(token: Token, builder: _Builder, assets: set[str], main_file: st
 def _finish(builder: _Builder, metadata: dict[str, str]) -> None:
     # The outline step decides lines used as headings, the title and the language together,
     # as for a Word document; skipped heading levels are fixed
+    _describe_candidates(builder)
     texts = [text for text in builder.texts if text]
     guessed = guess_language(texts)
     if not metadata.get("lang") and guessed:
@@ -644,6 +645,27 @@ def _maths_accessibility(tex: str) -> Accessibility:
     except Exception:  # noqa: BLE001 - any failure to convert means it needs reading aloud
         return Accessibility(status="needs_description")
     return Accessibility(status="done", role="MathML")
+
+
+def _describe_candidates(builder: _Builder) -> None:
+    # What the outline step is told about each line that may be a heading, in place of the
+    # size and boldness a Word document has: whether it is bold, and what follows it
+    order = [e for container in builder.containers for e in container.element_ids]
+    for element_id in builder.candidates:
+        element = builder.elements[element_id]
+        after = order[order.index(element_id) + 1 :]
+        following = next(
+            (builder.elements[e] for e in after if builder.elements[e].semantic_type != "figure"),
+            None,
+        )
+        features: dict[str, object] = {
+            "bold": element.attrs.get("heading_like") == "emphasis",
+            "line_on_its_own": True,
+        }
+        if following is not None:
+            features["followed_by"] = following.semantic_type.replace("_", " ")
+            features["next_words"] = " ".join(str(following.content.get("text", "")).split()[:8])
+        element.attrs["features"] = features
 
 
 def _front_matter(content: str) -> dict[str, str]:
