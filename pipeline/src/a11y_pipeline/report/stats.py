@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from a11y_pipeline.evaluation.docx_checks import docx_accessibility_metrics
+from a11y_pipeline.evaluation.markdown_checks import markdown_accessibility_metrics
 from a11y_pipeline.evaluation.pdf_checks import PdfCheckResult
 from a11y_pipeline.evaluation.pdf_source_checks import pdf_source_accessibility_metrics
 from a11y_pipeline.evaluation.pptx_checks import pptx_accessibility_metrics
@@ -42,6 +43,9 @@ def build_report_stats(
     elif ir.source_format == "docx":
         figure_score = selected.scores.get("A") if _has_figures(ir) else None
         accessibility_metrics = docx_accessibility_metrics(ir, figure_score)
+    elif ir.source_format == "markdown":
+        figure_score = selected.scores.get("A") if _has_figures(ir) else None
+        accessibility_metrics = markdown_accessibility_metrics(ir, figure_score)
     elif ir.source_format == "pdf":
         figure_score = selected.scores.get("A") if _has_figures(ir) else None
         accessibility_metrics = pdf_source_accessibility_metrics(ir, figure_score, pdf_checks)
@@ -205,6 +209,9 @@ def _figure_preservation_metric(
         return None
     if pixel_check is None or not pixel_check.identical:
         return 0.0
+    if ir.source_format == "markdown":
+        # The written file is read again and holds every picture where it was
+        return 100.0
     return mapped / figures * 100.0
 
 

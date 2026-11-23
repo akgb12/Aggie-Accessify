@@ -43,7 +43,7 @@ RUN_ID_PATTERN = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}$")
 
 # Formats returned as the updated file itself plus a tagged PDF made from it
 # Formats whose run returns the updated file itself, with its pages rendered from the original
-OFFICE_ADAPTERS = {"pptx", "docx", "pdf"}
+OFFICE_ADAPTERS = {"pptx", "docx", "pdf", "markdown"}
 
 
 @dataclass(frozen=True)

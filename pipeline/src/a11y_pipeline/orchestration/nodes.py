@@ -548,10 +548,10 @@ def _keep_better_descriptions(
 
 
 def _floors(state: RunState) -> tuple[float, float]:
-    # The A floor depends on the source format; F is shared. Word documents and PDFs use the
+    # The A floor depends on the source format; F is shared. Word, PDF and Markdown use the
     # Office floor, which like PowerPoint's is still provisional: their figures have no source
     # to check a description against, so a described figure can score lower than LaTeX's
-    office = state.adapter_name in {"pptx", "docx", "pdf"}
+    office = state.adapter_name in {"pptx", "docx", "pdf", "markdown"}
     floor_a = state.config.floor_a_pptx if office else state.config.floor_a
     return floor_a, state.config.floor_f
 

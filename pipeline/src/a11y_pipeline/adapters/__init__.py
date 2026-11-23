@@ -7,6 +7,7 @@ from typing import Any
 from a11y_pipeline.adapters.base import PreparedDocument, SourceAdapter, WrittenDocument
 from a11y_pipeline.adapters.context import figure_context
 from a11y_pipeline.adapters.docx import DocxAdapter
+from a11y_pipeline.adapters.markdown import MarkdownAdapter
 from a11y_pipeline.adapters.pdf import PdfAdapter
 from a11y_pipeline.adapters.pptx import PptxAdapter
 from a11y_pipeline.adapters.tex_beamer.aux_reader import apply_aux_mapping, read_aux
@@ -29,6 +30,7 @@ from a11y_pipeline.adapters.tex_beamer.recovery import compile_marked_copy
 from a11y_pipeline.adapters.tex_beamer.working_copy import create_working_copies
 from a11y_pipeline.adapters.tex_beamer.writer import verify_updated_project, write_updated_project
 from a11y_pipeline.bundle.bundle import Bundle
+from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES
 from a11y_pipeline.capabilities.base import FigureDescriptionInput
 from a11y_pipeline.evaluation.concepts import (
     build_figure_concepts,
@@ -231,6 +233,7 @@ ADAPTER_REGISTRY: dict[str, SourceAdapter] = {
     "pptx": PptxAdapter(),
     "docx": DocxAdapter(),
     "pdf": PdfAdapter(),
+    "markdown": MarkdownAdapter(),
 }
 
 
@@ -244,6 +247,8 @@ def adapter_name_for(main_file: str) -> str:
         return "docx"
     if lower.endswith(".pdf"):
         return "pdf"
+    if lower.endswith(MARKDOWN_SUFFIXES):
+        return "markdown"
     return "tex-beamer"
 
 

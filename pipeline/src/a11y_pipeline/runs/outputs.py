@@ -5,6 +5,7 @@ from typing import Any
 
 from a11y_pipeline.adapters.docx.tagged_pdf import repair_document_tags
 from a11y_pipeline.adapters.pptx.tagged_pdf import export_tagged_pdf
+from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES
 from a11y_pipeline.evaluation.verapdf import run_verapdf
 from a11y_pipeline.ir.models import Issue
 from a11y_pipeline.runs.manifest import write_manifest
@@ -28,6 +29,9 @@ def write_office_outputs(output_dir: Path) -> tuple[list[dict[str, str]], list[I
     if updated.suffix.lower() == ".pdf":
         # The updated PDF is itself the tagged PDF
         return office_outputs(".pdf"), []
+    if updated.suffix.lower() in MARKDOWN_SUFFIXES:
+        # The web page made from the Markdown is written with it
+        return markdown_outputs(updated.suffix.lower(), (output_dir / "updated.html").is_file()), []
     issues: list[Issue] = []
     pdf = output_dir / "tagged.pdf"
     if not pdf.is_file():
@@ -36,9 +40,9 @@ def write_office_outputs(output_dir: Path) -> tuple[list[dict[str, str]], list[I
 
 
 def _updated_file(output_dir: Path) -> Path | None:
-    for name in ("updated.pptx", "updated.docx", "updated.pdf"):
-        if (output_dir / name).is_file():
-            return output_dir / name
+    for suffix in (".pptx", ".docx", ".pdf", *MARKDOWN_SUFFIXES):
+        if (output_dir / f"updated{suffix}").is_file():
+            return output_dir / f"updated{suffix}"
     return None
 
 
@@ -61,6 +65,15 @@ OFFICE_LABELS = {
     ".docx": "Accessible Word document (.docx)",
     ".pdf": "Accessible PDF (.pdf)",
 }
+
+
+def markdown_outputs(suffix: str, page_made: bool) -> list[dict[str, str]]:
+    # The fixed Markdown, the web page made from it, and what changed
+    outputs = [{"label": f"Accessible Markdown ({suffix})", "path": f"output/updated{suffix}"}]
+    if page_made:
+        outputs.append({"label": "Accessible web page (.html)", "path": "output/updated.html"})
+    outputs.append({"label": "Changes (Text File)", "path": "output/changes.txt"})
+    return outputs
 
 
 def office_outputs(suffix: str, pdf_made: bool = False) -> list[dict[str, str]]:

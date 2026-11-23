@@ -190,7 +190,8 @@ def _good_fake_response(request: ModelRequest) -> ScriptValue:
         return _fake_layout_review(request)
     if request.output_schema is FormulaDescriptionOutput:
         # The fake model cannot see, so it reads out the text the PDF stores
-        drawn = json.loads(request.messages[0].text.split("\n")[1])["drawn_text"]
+        context = json.loads(request.messages[0].text.split("\n")[1])
+        drawn = context.get("drawn_text", context.get("latex", ""))
         return {"latex": drawn, "spoken": drawn or "formula"}
     if request.element_id == "slide_04/figure_01":
         return {

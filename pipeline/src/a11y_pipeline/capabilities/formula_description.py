@@ -13,6 +13,8 @@ from a11y_pipeline.ir.models import HistoryEntry, Patch
 from a11y_pipeline.models.client import ModelClient, ModelMessage, ModelRequest
 
 FORMULA_PROMPT_VERSION = "formula_description_v1"
+# For a formula whose LaTeX source is known, as in Markdown, read from the source with no picture
+FORMULA_SOURCE_PROMPT_VERSION = "formula_source_v1"
 FORMULA_DEFAULT_MODEL = "claude-sonnet-5-5"
 # A reading is kept only when it holds this share of the letters and digits the PDF stores for
 # the formula, and this share of its own letters and digits are ones the PDF stores
@@ -58,10 +60,14 @@ class FormulaDescriptionCapability:
         if prompt_path is None:
             prompt_path = Path(__file__).parent / "prompts" / f"{FORMULA_PROMPT_VERSION}.md"
         self.prompt = prompt_path.read_text(encoding="utf-8").strip()
+        source_prompt = Path(__file__).parent / "prompts" / f"{FORMULA_SOURCE_PROMPT_VERSION}.md"
+        self.source_prompt = source_prompt.read_text(encoding="utf-8").strip()
 
     def build_request(
         self, capability_input: FigureDescriptionInput, problem: str | None = None
     ) -> ModelRequest:
+        if capability_input.source_code is not None and not capability_input.image_png:
+            return self._source_request(capability_input, problem)
         context = {
             "drawn_text": " ".join(capability_input.rendered_text or capability_input.image_text),
             "slide_title": capability_input.slide_title or "",
@@ -79,6 +85,27 @@ class FormulaDescriptionCapability:
             ],
             output_schema=FormulaDescriptionOutput,
             prompt_version=FORMULA_PROMPT_VERSION,
+            element_id=capability_input.element_id,
+            max_tokens=self.max_tokens,
+        )
+
+    def _source_request(
+        self, capability_input: FigureDescriptionInput, problem: str | None
+    ) -> ModelRequest:
+        context = {
+            "latex": capability_input.source_code or "",
+            "section_title": capability_input.slide_title or "",
+        }
+        text = "Read this formula aloud.\n"
+        text += json.dumps(context, ensure_ascii=False, sort_keys=True)
+        if problem:
+            text += f"\nYour earlier reading was not used: {problem}"
+        return ModelRequest(
+            model=self.model,
+            system=self.source_prompt,
+            messages=[ModelMessage(role="user", text=text)],
+            output_schema=FormulaDescriptionOutput,
+            prompt_version=FORMULA_SOURCE_PROMPT_VERSION,
             element_id=capability_input.element_id,
             max_tokens=self.max_tokens,
         )
@@ -113,7 +140,11 @@ class FormulaDescriptionCapability:
             if not spoken or len(spoken) > MAX_SPOKEN_CHARACTERS:
                 problem = "the spoken reading was empty or too long."
                 continue
-            if not reading_matches(latex, drawn):
+            if capability_input.source_code is not None:
+                matches = latex_symbols(latex) == latex_symbols(capability_input.source_code)
+            else:
+                matches = reading_matches(latex, drawn)
+            if not matches:
                 problem = (
                     f"its letters and digits ({latex!r}) do not match the formula's stored "
                     f"text ({drawn!r}). Read only what is drawn."

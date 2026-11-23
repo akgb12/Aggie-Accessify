@@ -117,6 +117,32 @@ def list_pdf_main_files(root: Path) -> list[str]:
     ]
 
 
+# Markdown and the notebooks-as-text formats built on it: Quarto and R Markdown
+MARKDOWN_SUFFIXES = (".md", ".markdown", ".qmd", ".rmd")
+
+
+def is_markdown_main_file(path: Path) -> bool:
+    # A Markdown file is text; one that is not UTF-8 or that holds NUL bytes is not
+    if path.suffix.lower() not in MARKDOWN_SUFFIXES or not path.is_file():
+        return False
+    try:
+        head = path.read_bytes()[:4096]
+        head.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return b"\x00" not in head
+
+
+def list_markdown_main_files(root: Path) -> list[str]:
+    # Markdown is the material only when nothing else is: beside slides, a document or a PDF
+    # a README describes them
+    return [
+        path.relative_to(root).as_posix()
+        for path in sorted(root.rglob("*"))
+        if "__MACOSX" not in path.parts and is_markdown_main_file(path)
+    ]
+
+
 def _validated_override(root: Path, main_file: str) -> str:
     # Validate an explicitly selected main source
     root_resolved = root.resolve()
@@ -132,6 +158,9 @@ def _validated_override(root: Path, main_file: str) -> str:
     elif suffix == PDF_SUFFIX:
         if not is_pdf_main_file(candidate):
             raise MainFileNotFoundError(f"File is not a PDF: {main_file}")
+    elif suffix in MARKDOWN_SUFFIXES:
+        if not is_markdown_main_file(candidate):
+            raise MainFileNotFoundError(f"File is not a Markdown text file: {main_file}")
     elif not is_beamer_main_file(candidate):
         raise MainFileNotFoundError(f"File is not a Beamer main file: {main_file}")
     return candidate.relative_to(root_resolved).as_posix()
@@ -156,10 +185,14 @@ def list_office_main_files(root: Path) -> list[str]:
 
 
 def list_main_files(root: Path) -> list[str]:
-    # Every translatable entry point: Beamer sources, PowerPoint decks, Word documents and PDFs
-    return sorted(
-        [*list_beamer_main_files(root), *list_office_main_files(root), *list_pdf_main_files(root)]
-    )
+    # Every translatable entry point: Beamer sources, PowerPoint decks, Word documents and
+    # PDFs, or Markdown files when there is none of those
+    found = [
+        *list_beamer_main_files(root),
+        *list_office_main_files(root),
+        *list_pdf_main_files(root),
+    ]
+    return sorted(found or list_markdown_main_files(root))
 
 
 def find_main_file(root: Path, main_file: str | None = None) -> str:
@@ -172,7 +205,7 @@ def find_main_file(root: Path, main_file: str | None = None) -> str:
     candidates = list_main_files(root)
     if not candidates:
         raise MainFileNotFoundError(
-            "No Beamer main file, PowerPoint deck, Word document or PDF found"
+            "No Beamer main file, PowerPoint deck, Word document, PDF or Markdown file found"
         )
     if len(candidates) > 1:
         names = ", ".join(candidates)

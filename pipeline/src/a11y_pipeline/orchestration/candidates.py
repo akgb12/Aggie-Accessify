@@ -12,7 +12,7 @@ from a11y_pipeline.ir.patches import apply_patches
 # A judged figure never scores above its verdict; provisional like the other score weights
 JUDGE_SCORES = {"good": 100.0, "needs_work": 70.0, "bad": 30.0}
 # Formats whose update marks a picture decorative when the describer judged it so
-DECORATIVE_WRITING_FORMATS = {"pptx", "docx", "pdf"}
+DECORATIVE_WRITING_FORMATS = {"pptx", "docx", "pdf", "markdown"}
 
 
 @dataclass(frozen=True)
