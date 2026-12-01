@@ -66,7 +66,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
     return (
       <Centered>
         <EmptyState icon={<MousePointerClick aria-hidden className="h-6 w-6" />} title="Choose a file">
-          Select a deck or document in the file list on the left to make it accessible or to review the last run.
+          Select a file in the list on the left to make it accessible or to review its last run.
         </EmptyState>
       </Centered>
     )

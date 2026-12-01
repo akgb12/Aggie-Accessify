@@ -53,7 +53,7 @@ export default function ProjectPage() {
         <PageHeader
           breadcrumbs={[{ label: 'Projects', to: '/' }, { label: project?.name ?? 'Project' }]}
           title={project?.name ?? 'Project'}
-          subtitle="Upload the slides and documents for this project. You choose what to make accessible next."
+          subtitle="Upload the slides, documents, web pages and notes for this project. You choose what to make accessible next."
         />
         {error && (
           <div className="mb-6">

@@ -87,7 +87,7 @@ export default function TranslateForm({
         <span>
           Write every description from scratch
           <span className="block text-slate-600">
-            Off: answers from earlier runs of this deck are reused, so you pay only for what changed.
+            Off: answers from earlier runs of this file are reused, so you pay only for what changed.
           </span>
         </span>
       </label>

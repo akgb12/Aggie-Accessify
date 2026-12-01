@@ -5,8 +5,8 @@ import { cx } from './classes'
 
 const EFFORTS: { value: DefaultEffort; label: string; hint: string }[] = [
   { value: 'low', label: 'Low', hint: 'Up to one repair round. Fastest and cheapest.' },
-  { value: 'medium', label: 'Medium', hint: 'Up to three repair rounds. Recommended for most decks.' },
-  { value: 'high', label: 'High', hint: 'Up to five repair rounds, for long or diagram heavy decks.' },
+  { value: 'medium', label: 'Medium', hint: 'Up to three repair rounds. Recommended for most files.' },
+  { value: 'high', label: 'High', hint: 'Up to five repair rounds, for long files or ones with many diagrams.' },
 ]
 
 // Choose how hard the run tries; a radio group, so arrow keys move between options
