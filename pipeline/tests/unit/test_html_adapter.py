@@ -164,7 +164,7 @@ def test_tables_say_whether_they_hold_data() -> None:
     ir = parse_html(source, "t.html", set())
     layout, data = (e for e in ir.elements.values() if e.semantic_type == "table")
     assert layout.attrs["mark_layout"] and not data.attrs["layout"]
-    assert any(issue.code == "table_header_unchecked" for issue in ir.issues)
+    assert any(issue.code == "table_without_headers" for issue in ir.issues)
     written = write_html(source, ir, "", "")
     assert '<table role="presentation">' in written.text
     assert check_html(written.text).get("table_headers") is False

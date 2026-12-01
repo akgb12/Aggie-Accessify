@@ -1,4 +1,4 @@
-export type OutputKind = 'deck' | 'document' | 'pdf' | 'changes' | 'archive' | 'report' | 'other'
+export type OutputKind = 'deck' | 'document' | 'pdf' | 'page' | 'changes' | 'archive' | 'report' | 'other'
 
 // What kind of file a download is, from its path in the run
 export function outputKind(path: string): OutputKind {
@@ -8,7 +8,8 @@ export function outputKind(path: string): OutputKind {
   if (lower.endsWith('.pdf')) return 'pdf'
   if (lower.endsWith('.diff') || (lower.endsWith('.txt') && lower.includes('changes'))) return 'changes'
   if (lower.endsWith('.zip')) return 'archive'
-  if (lower.endsWith('.html')) return 'report'
+  if (lower === 'report.html') return 'report'
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'page'
   return 'other'
 }
 
@@ -16,6 +17,7 @@ const HINTS: Record<OutputKind, string | null> = {
   deck: 'Keep editing in PowerPoint',
   document: 'Keep editing in Word',
   pdf: 'Ready to share or post to Canvas',
+  page: 'Opens in any web browser',
   changes: 'Every description and fix, in order',
   archive: 'All the updated source files',
   report: 'The full accessibility report',

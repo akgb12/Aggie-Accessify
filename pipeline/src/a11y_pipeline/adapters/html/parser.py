@@ -613,7 +613,7 @@ def _table(node: Node, builder: _Builder) -> None:
     if not has_headers:
         builder.issue(
             node,
-            "table_header_unchecked",
+            "table_without_headers",
             "warning",
             f"The table on line {line} has no header cells (<th>), so its columns have no names a "
             "screen reader can announce. Make its first row <th> cells.",

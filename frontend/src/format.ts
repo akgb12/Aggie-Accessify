@@ -55,12 +55,13 @@ export function scoreTone(score: number | null): ScoreTone {
 
 export function fileKind(
   path: string,
-): 'tex' | 'deck' | 'document' | 'pdf' | 'notes' | 'image' | 'style' | 'other' {
+): 'tex' | 'deck' | 'document' | 'pdf' | 'page' | 'notes' | 'image' | 'style' | 'other' {
   const extension = path.split('.').pop()?.toLowerCase() ?? ''
   if (extension === 'tex') return 'tex'
   if (extension === 'pptx') return 'deck'
   if (extension === 'docx') return 'document'
   if (extension === 'pdf') return 'pdf'
+  if (['html', 'htm'].includes(extension)) return 'page'
   if (['md', 'markdown', 'qmd', 'rmd', 'txt', 'text'].includes(extension)) return 'notes'
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'eps', 'webp'].includes(extension)) return 'image'
   if (['sty', 'cls', 'bst', 'bib'].includes(extension)) return 'style'
@@ -72,14 +73,20 @@ export function materialName(path: string): string {
   const lower = path.toLowerCase()
   if (lower.endsWith('.docx')) return 'your document'
   if (lower.endsWith('.pdf')) return 'your PDF'
+  if (/\.html?$/.test(lower)) return 'your web page'
   if (/\.(md|markdown|qmd|rmd|txt|text)$/.test(lower)) return 'your notes'
   return 'your slides'
 }
 
-// A Word document, notes in Markdown or plain text, or a PDF of pages rather than slides, is
-// read as pages
+// A web page that can be opened and edited in the app
+export function isWebPage(path: string): boolean {
+  return /\.html?$/i.test(path)
+}
+
+// A Word document, a web page, notes in Markdown or plain text, or a PDF of pages rather than
+// slides, is read as pages
 export function readsAsPages(review: { source_format: string; containers: { kind: string }[] }): boolean {
-  if (['docx', 'markdown', 'text'].includes(review.source_format)) return true
+  if (['docx', 'markdown', 'text', 'html'].includes(review.source_format)) return true
   return review.source_format === 'pdf' && review.containers[0]?.kind !== 'slide'
 }
 
