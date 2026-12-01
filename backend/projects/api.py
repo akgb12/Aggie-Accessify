@@ -10,6 +10,8 @@ from django.shortcuts import get_object_or_404
 from ninja import File, Router, Status, UploadedFile
 from ninja.errors import HttpError
 
+from a11y_pipeline.adapters.html.source import decode_page, encode_page
+from a11y_pipeline.bundle.mainfile import HTML_SUFFIXES
 from accounts.api import session_auth
 from accounts.usage import limit_message, remaining_usd
 from projects.models import FileVersion, Project, ProjectFile, Run
@@ -22,6 +24,8 @@ from projects.schemas import (
     RunBatchSchema,
     RunCreateSchema,
     RunSchema,
+    SourceEditSchema,
+    SourceTextSchema,
 )
 from projects.services import (
     artifact_key,
@@ -32,8 +36,11 @@ from projects.services import (
     start_refresh_if_outdated,
 )
 from projects.storage import (
+    EditConflictError,
     delete_project_file,
+    read_current,
     restore_version,
+    save_edit,
     save_missing_slot,
     upload_project_files,
     validate_relative_path,
@@ -282,6 +289,59 @@ def restore_file_version(request, project_id: UUID, version_id: UUID):
     restore_version(version)
     versions = version.project_file.versions.select_related("project_file", "run", "restored_from")
     return [_version_payload(item) for item in versions]
+
+
+# Files that can be opened and changed in the app's own editor
+EDITABLE_SUFFIXES = HTML_SUFFIXES
+MAX_EDIT_BYTES = 5_000_000
+
+
+def _editable_file(request, project_id: UUID, path: str) -> ProjectFile:
+    project = _owned_project(request, project_id)
+    try:
+        validate_relative_path(path)
+    except ValueError as error:
+        raise HttpError(400, str(error)) from error
+    if not path.lower().endswith(EDITABLE_SUFFIXES):
+        raise HttpError(400, "Only web pages (.html) can be edited here")
+    return get_object_or_404(ProjectFile, project=project, path=path)
+
+
+@router.get(
+    "/projects/{project_id}/source",
+    response={200: SourceTextSchema, 400: ErrorSchema, 404: ErrorSchema},
+)
+def read_source(request, project_id: UUID, path: str):
+    # The current text of a web page, to edit in the app
+    project_file = _editable_file(request, project_id, path)
+    version, content = read_current(project_file)
+    decoded = decode_page(content)
+    if decoded is None:
+        raise HttpError(400, "This file is not text, so it cannot be edited here")
+    return {"path": project_file.path, "text": decoded.text, "version_id": version.id}
+
+
+@router.put(
+    "/projects/{project_id}/source",
+    response={200: FileVersionSchema, 400: ErrorSchema, 404: ErrorSchema, 409: ErrorSchema},
+)
+def save_source(request, project_id: UUID, payload: SourceEditSchema):
+    # Save an edited web page in the encoding it was saved in; typing on keeps saving into the
+    # same edited version for a while, so the history holds versions worth going back to
+    project_file = _editable_file(request, project_id, payload.path)
+    _, current = read_current(project_file)
+    decoded = decode_page(current)
+    content = encode_page(payload.text, decoded.encoding if decoded is not None else "utf-8")
+    if len(content) > MAX_EDIT_BYTES:
+        raise HttpError(400, "The page is over 5 MB; split it into parts")
+    try:
+        version = save_edit(project_file, content, payload.base_version_id)
+    except EditConflictError as error:
+        raise HttpError(409, str(error)) from error
+    version = FileVersion.objects.select_related("project_file", "run", "restored_from").get(
+        id=version.id
+    )
+    return _version_payload(version)
 
 
 @router.get(

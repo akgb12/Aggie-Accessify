@@ -178,3 +178,70 @@ def test_ensure_versions_is_idempotent(user: User) -> None:
     record = save_project_file(project, "a.tex", ContentFile(b"x", name="a.tex"))
     assert ensure_versions(record).id == ensure_versions(record).id
     assert record.versions.count() == 1
+
+
+def _source(client: Client, project_id: str, path: str) -> dict[str, object]:
+    response = client.get(f"/api/projects/{project_id}/source", {"path": path})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _save(client: Client, project_id: str, path: str, text: str, base: object):
+    return client.put(
+        f"/api/projects/{project_id}/source",
+        data=json.dumps({"path": path, "text": text, "base_version_id": str(base)}),
+        content_type="application/json",
+    )
+
+
+@pytest.mark.django_db
+def test_a_web_page_is_edited_in_the_app_and_saved_as_one_version(client: Client) -> None:
+    project = _create_project(client)
+    page = "<!DOCTYPE html>\r\n<p>Caf\xe9</p>\r\n".encode("cp1252")
+    _upload(client, project["id"], {"week1.html": page})
+    opened = _source(client, project["id"], "week1.html")
+    assert opened["text"] == "<!DOCTYPE html>\r\n<p>Café</p>\r\n"
+    first = _save(
+        client, project["id"], "week1.html", opened["text"] + "<p>One</p>", opened["version_id"]
+    )
+    assert first.status_code == 200
+    # Saving again while editing goes on keeps to the same edited version
+    second = _save(
+        client, project["id"], "week1.html", opened["text"] + "<p>One → two</p>", first.json()["id"]
+    )
+    assert second.json()["id"] == first.json()["id"]
+    versions = _versions(client, project["id"], "week1.html")
+    assert [(v["number"], v["source"]) for v in versions] == [(2, "edit"), (1, "upload")]
+    # Written back in the page's own encoding, line endings as typed
+    assert _working_copy(project["id"], "week1.html") == (
+        b"<!DOCTYPE html>\r\n<p>Caf\xe9</p>\r\n<p>One &#8594; two</p>"
+    )
+    assert _download(client, project["id"], versions[0]) == _working_copy(
+        project["id"], "week1.html"
+    )
+
+
+@pytest.mark.django_db
+def test_a_save_never_overwrites_a_newer_version(client: Client) -> None:
+    project = _create_project(client)
+    _upload(client, project["id"], {"page.html": b"<p>a</p>"})
+    opened = _source(client, project["id"], "page.html")
+    saved = _save(client, project["id"], "page.html", "<p>b</p>", opened["version_id"])
+    # A run starts from the edited version, so the next save becomes a version of its own
+    project_file = ProjectFile.objects.get(project_id=project["id"], path="page.html")
+    Run.objects.create(project_id=project["id"], effort="low", main_file="page.html")
+    after = _save(client, project["id"], "page.html", "<p>c</p>", saved.json()["id"])
+    assert after.json()["number"] == 3
+    # A save made from an older copy is refused
+    stale = _save(client, project["id"], "page.html", "<p>d</p>", opened["version_id"])
+    assert stale.status_code == 409
+    project_file.refresh_from_db()
+    assert _working_copy(project["id"], "page.html") == b"<p>c</p>"
+
+
+@pytest.mark.django_db
+def test_only_web_pages_open_in_the_editor(client: Client) -> None:
+    project = _create_project(client)
+    _upload(client, project["id"], {"notes.tex": b"\\documentclass{beamer}"})
+    response = client.get(f"/api/projects/{project['id']}/source", {"path": "notes.tex"})
+    assert response.status_code == 400
