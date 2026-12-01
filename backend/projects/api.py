@@ -318,7 +318,12 @@ def read_source(request, project_id: UUID, path: str):
     decoded = decode_page(content)
     if decoded is None:
         raise HttpError(400, "This file is not text, so it cannot be edited here")
-    return {"path": project_file.path, "text": decoded.text, "version_id": version.id}
+    return {
+        "path": project_file.path,
+        "text": decoded.text,
+        "version_id": version.id,
+        "number": version.number,
+    }
 
 
 @router.put(

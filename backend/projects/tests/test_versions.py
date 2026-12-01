@@ -201,6 +201,7 @@ def test_a_web_page_is_edited_in_the_app_and_saved_as_one_version(client: Client
     _upload(client, project["id"], {"week1.html": page})
     opened = _source(client, project["id"], "week1.html")
     assert opened["text"] == "<!DOCTYPE html>\r\n<p>Café</p>\r\n"
+    assert opened["number"] == 1
     first = _save(
         client, project["id"], "week1.html", opened["text"] + "<p>One</p>", opened["version_id"]
     )

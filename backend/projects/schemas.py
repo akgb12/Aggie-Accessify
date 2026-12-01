@@ -43,6 +43,7 @@ class SourceTextSchema(Schema):
     path: str
     text: str
     version_id: UUID
+    number: int
 
 
 class SourceEditSchema(Schema):
