@@ -8,6 +8,7 @@ import type {
   Review,
   Run,
   RunCreate,
+  SourceText,
   Usage,
   User,
 } from './types'
@@ -151,4 +152,12 @@ export const api = {
   restoreVersion: (id: string, versionId: string) =>
     request<FileVersion[]>(`/projects/${id}/versions/${versionId}/restore`, { method: 'POST' }),
   getReview: (id: string) => request<Review>(`/runs/${id}/review`),
+  // A web page's current text, and saving what was typed on top of the version it came from
+  getSource: (id: string, path: string) =>
+    request<SourceText>(`/projects/${id}/source?path=${encodeURIComponent(path)}`),
+  saveSource: (id: string, path: string, text: string, baseVersionId: string) =>
+    request<FileVersion>(
+      `/projects/${id}/source`,
+      json({ path, text, base_version_id: baseVersionId }, 'PUT'),
+    ),
 }

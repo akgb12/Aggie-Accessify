@@ -4,10 +4,13 @@ import EditorFrame from '../components/EditorFrame'
 import EditorMain from '../components/EditorMain'
 import EditorToolbar from '../components/EditorToolbar'
 import FilesPanel from '../components/FilesPanel'
+import PageWorkspace from '../components/PageWorkspace'
 import ReviewView from '../components/ReviewView'
 import { Alert, Skeleton } from '../components/ui'
 import { editorPath, pickFile } from '../editorState'
+import { isWebPage } from '../format'
 import { useDocumentTitle, usePersistentFlag } from '../hooks'
+import { isFinished } from '../status'
 import type { Run } from '../types'
 import { useRun } from '../useRun'
 import { useWorkspaceData } from '../workspace'
@@ -21,7 +24,10 @@ export default function EditorPage() {
 
   const { project, targets, runs, latestByFile, reload } = workspace
   const file = pickFile(params.get('file'), targets, runs)
-  const runId = params.get('run') ?? (file ? (latestByFile.get(file)?.id ?? null) : null)
+  // A web page opens in the editor; its runs are opened from there
+  const page = file !== null && isWebPage(file)
+  const askedRun = params.get('run')
+  const runId = askedRun ?? (file && !page ? (latestByFile.get(file)?.id ?? null) : null)
   const followed = useRun(runId, reload)
   useDocumentTitle(file ? file.split('/').pop() : project?.name)
 
@@ -72,6 +78,21 @@ export default function EditorPage() {
         workspace={workspace}
         files={files}
         onStarted={started}
+      />
+    )
+  }
+
+  const runOver = followed.run !== null && isFinished(followed.run.status)
+  if (page && file && (!askedRun || (runOver && followed.run?.status !== 'succeeded'))) {
+    return (
+      <PageWorkspace
+        key={file}
+        project={project}
+        file={file}
+        lastRun={latestByFile.get(file) ?? null}
+        files={files}
+        onStarted={started}
+        onVersionsChanged={reload}
       />
     )
   }

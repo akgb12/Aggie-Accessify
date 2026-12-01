@@ -5,6 +5,7 @@ export function versionSource(version: FileVersion): string {
   if (version.source === 'update') {
     return version.run_effort ? `Made accessible (${version.run_effort} effort)` : 'Made accessible'
   }
+  if (version.source === 'edit') return 'Edited here'
   if (version.source === 'restore') {
     return version.restored_from ? `Restored from version ${version.restored_from}` : 'Restored'
   }

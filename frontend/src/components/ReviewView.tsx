@@ -1,6 +1,8 @@
-import { History, X } from 'lucide-react'
+import { FilePen, History, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { editorPath } from '../editorState'
 import { containerTitle } from '../format'
 import { usePersistentFlag } from '../hooks'
 import { needsAttention, statusGroup } from '../status'
@@ -15,6 +17,7 @@ import ReviewSidebar from './ReviewSidebar'
 import SlideOutline from './SlideOutline'
 import ReviewToolbar from './ReviewToolbar'
 import TranslateMenu from './TranslateMenu'
+import { buttonClasses } from './classes'
 import { Alert } from './ui'
 import VersionHistory from './VersionHistory'
 import { versionNotice } from '../versions'
@@ -141,13 +144,21 @@ export default function ReviewView({ run, review, projectName, workspace, files,
           onToggleLeft={() => setLeftOpen(!leftOpen)}
           onToggleRight={() => setRightOpen(!rightOpen)}
           translateSlot={
-            <TranslateMenu
-              projectId={run.project_id}
-              file={run.main_file}
-              runs={workspace.runs}
-              version={fileVersion}
-              onStarted={onStarted}
-            />
+            <>
+              {review.source_format === 'html' && (
+                <Link to={editorPath(run.project_id, run.main_file)} className={buttonClasses('secondary', 'md')}>
+                  <FilePen aria-hidden className="h-4 w-4" />
+                  Edit page
+                </Link>
+              )}
+              <TranslateMenu
+                projectId={run.project_id}
+                file={run.main_file}
+                runs={workspace.runs}
+                version={fileVersion}
+                onStarted={onStarted}
+              />
+            </>
           }
         />
       }

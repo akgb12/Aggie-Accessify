@@ -54,10 +54,18 @@ export interface ProjectFile {
   versions: number
 }
 
+// A web page's text as it is now, to edit in the app
+export interface SourceText {
+  path: string
+  text: string
+  version_id: string
+  number: number
+}
+
 export interface FileVersion {
   id: string
   number: number
-  source: 'upload' | 'update' | 'restore'
+  source: 'upload' | 'update' | 'restore' | 'edit'
   created_at: string
   size: number
   current: boolean
@@ -223,7 +231,7 @@ export interface LayoutReviewStats {
 export interface Review {
   run_id: string
   render_engine: string | null
-  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf' | 'markdown' | 'text'
+  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf' | 'markdown' | 'text' | 'html'
   outputs: ReviewOutput[]
   containers: ReviewContainer[]
   elements: ReviewElement[]

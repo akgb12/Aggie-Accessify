@@ -14,9 +14,18 @@ interface Props {
   compact?: boolean
   // The file's current version, which the run starts from
   version?: number | null
+  // Runs first, such as saving what was typed in the editor; false stops the run starting
+  beforeStart?: () => Promise<boolean>
 }
 
-export default function TranslateForm({ projectId, file, onStarted, compact = false, version = null }: Props) {
+export default function TranslateForm({
+  projectId,
+  file,
+  onStarted,
+  compact = false,
+  version = null,
+  beforeStart,
+}: Props) {
   const { preferences } = useUser()
   const [effort, setEffort] = useState<DefaultEffort>(preferences.default_effort)
   const [seedWeak, setSeedWeak] = useState('')
@@ -28,6 +37,10 @@ export default function TranslateForm({ projectId, file, onStarted, compact = fa
     setStarting(true)
     setError(null)
     try {
+      if (beforeStart && !(await beforeStart())) {
+        setError('Your latest edits could not be saved, so the run did not start. Save them, then try again.')
+        return
+      }
       const run = await api.createRun(projectId, {
         effort,
         main_file: file,
