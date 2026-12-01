@@ -151,7 +151,7 @@
         <article class="page-card">
           <h3>Page {{ page.number }}</h3>
           <div class="page-stage">
-            <img src="{{ page.image }}" alt="Rendered slide page {{ page.number }}">
+            <img src="{{ page.image }}" alt="Page {{ page.number }}">
             {% for box in page.boxes %}
             <button
               class="element-box status-{{ box.status }}"
