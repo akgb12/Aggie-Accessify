@@ -142,7 +142,10 @@ class HtmlAdapter:
         language = "" if ir.metadata.get("language") else page_language(ir)
         written = write_html(original, ir, title, language)
         issues = [*written.issues, *outline_issues(ir)]
-        fixes = json.loads(ir.metadata.get("colour_fixes", "[]"))
+        fixes = [
+            *json.loads(ir.metadata.get("colour_fixes", "[]")),
+            *json.loads(ir.metadata.get("reshaped", "[]")),
+        ]
         wrapped = any(o.operation == "wrap_main_content" for o in written.operations)
         found = verify_html(original, written.text, fixes, wrapped)
         text, operations = written.text, written.operations

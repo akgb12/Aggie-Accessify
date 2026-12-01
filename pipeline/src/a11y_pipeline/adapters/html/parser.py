@@ -81,6 +81,10 @@ class _Builder:
     owners: dict[int, str] = field(default_factory=dict)
     # Tables used only for layout, whose cells hold the page's own text
     layout_tables: set[int] = field(default_factory=set)
+    # Names given to frames and search boxes: the tag, the attribute and its value
+    named: list[dict[str, Any]] = field(default_factory=list)
+    # Exact changes to the page's tags: where, what was written, and what replaces it
+    reshaped: list[dict[str, Any]] = field(default_factory=list)
     line_starts: list[int] = field(default_factory=list)
     body_px: float = 16.0
 
@@ -174,6 +178,8 @@ def parse_html(source: str, main_file: str, assets: set[str]) -> DocumentIR:
         builder.container()
     _page_checks(builder, metadata)
     _finish(builder, metadata)
+    metadata["named"] = json.dumps(builder.named)
+    metadata["reshaped"] = json.dumps(builder.reshaped)
     plan = plan_contrast(page, styles)
     metadata["colour_fixes"] = json.dumps([fix.as_dict() for fix in plan.fixes])
     for finding in plan.unfixed:
@@ -238,13 +244,7 @@ def _element(node: Node, builder: _Builder) -> None:
         _control(node, builder)
         return
     if tag in {"marquee", "blink"}:
-        builder.issue(
-            node,
-            "moving_text",
-            "warning",
-            f"Line {builder.line(node)} has text that moves or blinks (<{tag}>), which "
-            "distracts and cannot be paused. Show it as ordinary text.",
-        )
+        _stop_moving(node, builder)
     if tag == "a":
         _link(node, builder)
     if tag in BLOCKS:
@@ -643,7 +643,14 @@ def _table(node: Node, builder: _Builder) -> None:
         _visit_cells(node, builder)
         return
     line = builder.line(node)
-    if not has_headers:
+    promoted = [] if has_headers else _header_row(node, builder)
+    if promoted:
+        # The first row is set apart as a header already, in bold or as the table's head; its
+        # cells become header cells that keep the look they had
+        element.attrs["promote_header_row"] = [cell.index for cell in promoted]
+        element.attrs["header_rows"] = 1
+        element.attrs["header_cells"] = len(promoted)
+    elif not has_headers:
         builder.issue(
             node,
             "table_without_headers",
@@ -677,6 +684,52 @@ def _table(node: Node, builder: _Builder) -> None:
             _control(child, builder)
 
 
+def _header_row(table: Node, builder: _Builder) -> list[Node]:
+    # The first row's cells, when they head the columns: the row is the table's <thead>, or
+    # every cell's words are bold, with rows of data below. Not when the page's styles name
+    # table cells, as a rule for td would stop reaching a header cell.
+    rows = _rows(table)
+    if len(rows) < 2 or _css_names_cells(builder):
+        return []
+    cells = [cell for cell in rows[0].elements() if cell.tag == "td"]
+    if len(cells) < 2 or any(cell.start < 0 for cell in cells):
+        return []
+    if any(
+        int(cell.attrs.get("rowspan", "1") or 1) > 1
+        for cell in cells
+        if cell.attrs.get("rowspan", "1").isdigit()
+    ):
+        return []
+    in_head = rows[0].parent is not None and rows[0].parent.tag == "thead"
+    if in_head:
+        return cells
+    for cell in cells:
+        runs = [run for run in _text_runs(cell, builder) if run.text.strip()]
+        if not runs or not all(builder.styles.style(run.parent).bold for run in runs if run.parent):
+            return []
+    body = [cell for row in rows[1:] for cell in row.elements() if cell.tag == "td"]
+    plain = [
+        cell
+        for cell in body
+        if any(
+            not builder.styles.style(run.parent).bold
+            for run in _text_runs(cell, builder)
+            if run.text.strip() and run.parent
+        )
+    ]
+    return cells if plain else []
+
+
+def _css_names_cells(builder: _Builder) -> bool:
+    for rule in builder.styles.sheet.rules:
+        for selector in rule.selectors:
+            if not selector.parts:
+                return True
+            if any(compound["tag"] in {"td", "th", "tr"} for compound, _ in selector.parts):
+                return True
+    return False
+
+
 def _visit_cells(table: Node, builder: _Builder) -> None:
     for row in _rows(table):
         for cell in row.elements():
@@ -697,8 +750,71 @@ def _rows(table: Node) -> list[Node]:
     return rows
 
 
+def _stop_moving(node: Node, builder: _Builder) -> None:
+    # Text that moves or blinks cannot be paused, so it is shown standing still: <marquee>
+    # becomes a <div> and <blink> a <span>, with the same words
+    source = builder.page.source
+    still = "div" if node.tag == "marquee" else "span"
+    edits = _rename(source, node, still)
+    line = builder.line(node)
+    if edits is None:
+        builder.issue(
+            node,
+            "moving_text",
+            "warning",
+            f"Line {line} has text that moves or blinks (<{node.tag}>), which distracts and "
+            "cannot be paused. Show it as ordinary text.",
+        )
+        return
+    builder.reshaped.extend(edits)
+    builder.issue(
+        node,
+        "moving_text_stopped",
+        "info",
+        f"The moving text on line {line} (<{node.tag}>) now stands still, as moving text that "
+        "cannot be paused is hard to read and distracts from the rest of the page.",
+    )
+
+
+def _rename(source: str, node: Node, name: str) -> list[dict[str, Any]] | None:
+    # The edits that change an element's tag name in its start and end tags
+    if node.start < 0:
+        return None
+    written = source[node.start + 1 : node.start + 1 + len(node.tag)]
+    if written.lower() != node.tag:
+        return None
+    edits = [
+        {
+            "start": node.start + 1,
+            "end": node.start + 1 + len(node.tag),
+            "old": written,
+            "new": name,
+        }
+    ]
+    if node.end is not None:
+        closing = source[node.end + 2 : node.end + 2 + len(node.tag)]
+        if closing.lower() == node.tag:
+            edits.append(
+                {
+                    "start": node.end + 2,
+                    "end": node.end + 2 + len(node.tag),
+                    "old": closing,
+                    "new": name,
+                }
+            )
+    return edits
+
+
 def _list_shape(node: Node, builder: _Builder) -> None:
     strays = [child for child in node.elements() if child.tag not in {"li", "script", "template"}]
+    strays = [stray for stray in strays if not _move_into_item(stray, builder)]
+    items = [child for child in node.elements() if child.tag == "li"]
+    if strays and not items and all(stray.tag in {"ul", "ol"} for stray in strays):
+        # A list holding only lists, as LibreOffice indents a list, only indents: it is said
+        # to be no list of its own, and the lists inside stay lists
+        if node.start >= 0 and "role" not in node.attrs:
+            builder.named.append({"node": node.index, "name": "role", "value": "presentation"})
+            return
     if strays:
         builder.issue(
             node,
@@ -707,6 +823,27 @@ def _list_shape(node: Node, builder: _Builder) -> None:
             f"The list on line {builder.line(node)} holds <{strays[0].tag}> directly, not only "
             "items (<li>), so a screen reader may count its items wrongly.",
         )
+
+
+def _move_into_item(stray: Node, builder: _Builder) -> bool:
+    # A list written straight after an item's end tag, as LibreOffice writes sub-lists, belongs
+    # to that item: its </li> moves to after the sub-list. The page looks the same.
+    if stray.tag not in {"ul", "ol"} or stray.end_end is None or stray.parent is None:
+        return False
+    siblings = stray.parent.elements()
+    before = siblings[: siblings.index(stray)]
+    if not before or before[-1].tag != "li" or before[-1].end is None:
+        return False
+    item = before[-1]
+    source = builder.page.source
+    if source[item.end_end : stray.start].strip():
+        return False
+    closing = source[item.end : item.end_end]
+    builder.reshaped.append({"start": item.end, "end": item.end_end, "old": closing, "new": ""})
+    builder.reshaped.append(
+        {"start": stray.end_end, "end": stray.end_end, "old": "", "new": closing}
+    )
+    return True
 
 
 def _formula(node: Node, builder: _Builder) -> None:
@@ -746,13 +883,25 @@ def _media(node: Node, builder: _Builder) -> None:
             )
         return
     if tag == "iframe" and not named:
-        builder.issue(
-            node,
-            "frame_without_title",
-            "warning",
-            f"An embedded frame on line {line} has no title, so a screen reader cannot say what "
-            'it holds. Add title="…" to the <iframe>.',
-        )
+        title = _frame_title(node, builder)
+        if title and node.start >= 0:
+            builder.named.append({"node": node.index, "name": "title", "value": title})
+            builder.issue(
+                node,
+                "frame_titled",
+                "info",
+                f'The embedded frame on line {line} was given the title "{title}", from where it '
+                "comes from and the part of the page it is in. Change it if it should say more.",
+                title=title,
+            )
+        else:
+            builder.issue(
+                node,
+                "frame_without_title",
+                "warning",
+                f"An embedded frame on line {line} has no title, so a screen reader cannot say "
+                'what it holds. Add title="…" to the <iframe>.',
+            )
     if tag == "video":
         tracks = [
             child
@@ -794,6 +943,57 @@ def _media(node: Node, builder: _Builder) -> None:
         )
 
 
+# What a frame from a known site holds
+FRAME_SOURCES = (
+    (re.compile(r"(^|\.)(youtube(-nocookie)?\.com|youtu\.be)$"), "YouTube video"),
+    (re.compile(r"(^|\.)vimeo\.com$"), "Vimeo video"),
+    (re.compile(r"(kaltura|mediaspace|panopto|echo360|zoom)\."), "Video"),
+    (re.compile(r"(^|\.)docs\.google\.com$"), "Google document"),
+    (re.compile(r"(^|\.)(maps\.google\.com|google\.com)$"), "Map"),
+    (re.compile(r"(^|\.)(office|sharepoint|onedrive)\.(com|live\.com)$"), "Office document"),
+    (re.compile(r"(^|\.)desmos\.com$"), "Desmos graph"),
+    (re.compile(r"(^|\.)geogebra\.org$"), "GeoGebra applet"),
+)
+
+
+def _frame_title(node: Node, builder: _Builder) -> str:
+    # What the frame is, from where it comes from, and the heading of the part it is in
+    src = node.attrs.get("src", "").strip()
+    host = re.sub(r"^(https?:)?//", "", src).split("/", 1)[0].split(":", 1)[0].lower()
+    if not host or not re.search(r"[a-z]", host):
+        return ""
+    kind = next((name for pattern, name in FRAME_SOURCES if pattern.search(host)), "")
+    if kind == "Google document":
+        path = src.lower()
+        kind = (
+            "Google form"
+            if "/forms/" in path
+            else "Google Slides presentation"
+            if "/presentation/" in path
+            else "Google spreadsheet"
+            if "/spreadsheets/" in path
+            else "Google document"
+        )
+    if kind == "Map" and "/maps" not in src.lower() and not host.startswith("maps."):
+        kind = ""
+    kind = kind or f"Embedded content from {host.removeprefix('www.')}"
+    title = builder.container().title_element_id
+    heading = builder.elements[title].content.get("text", "") if title else ""
+    nearest = next(
+        (
+            builder.elements[e]
+            for e in reversed(builder.container().element_ids)
+            if builder.elements[e].semantic_type == "heading"
+        ),
+        None,
+    )
+    heading = str(nearest.content.get("text", "")) if nearest is not None else str(heading)
+    return f"{kind}: {heading}" if heading.strip() else kind
+
+
+SEARCH_NAMES = {"q", "query", "search", "s", "keywords", "searchterm"}
+
+
 def _control(node: Node, builder: _Builder) -> None:
     line = builder.line(node)
     kind = node.attrs.get("type", "").lower()
@@ -824,6 +1024,11 @@ def _control(node: Node, builder: _Builder) -> None:
     if node.tag == "input" and kind not in LABELLED_INPUTS:
         return
     if _labelled(node, builder.page):
+        return
+    names = {node.attrs.get("name", "").lower(), node.attrs.get("id", "").lower()}
+    if node.tag == "input" and node.start >= 0 and (kind == "search" or names & SEARCH_NAMES):
+        # A search box says what it is for by its kind or its name
+        builder.named.append({"node": node.index, "name": "aria-label", "value": "Search"})
         return
     builder.issue(
         node,

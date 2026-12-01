@@ -96,7 +96,7 @@ const WORDING: Record<string, IssueWording> = {
   },
   missing_image: {
     title: 'Image file not found',
-    explanation: 'The project refers to an image that was not uploaded, so a placeholder was used.',
+    explanation: 'The file refers to a picture that was not uploaded, so it could not be described. Upload it with the file, or describe it yourself.',
   },
   coverage_unavailable: {
     title: 'Label check not possible',
@@ -250,6 +250,10 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Table has no header cells',
     explanation: 'Its columns have no names a screen reader can announce. Make the first row header cells (<th>).',
   },
+  frame_titled: {
+    title: 'Embedded frame was given a title',
+    explanation: 'The title says where the frame comes from and which part of the page it is in. Change it if it should say more.',
+  },
   empty_heading: {
     title: 'Heading has no words',
     explanation: 'A screen reader announces an empty heading. Put words in it or remove it.',
@@ -299,6 +303,10 @@ const WORDING: Record<string, IssueWording> = {
   moving_text: {
     title: 'Text moves or blinks',
     explanation: 'It distracts and cannot be paused. Show it as ordinary text.',
+  },
+  moving_text_stopped: {
+    title: 'Moving text now stands still',
+    explanation: 'Text that scrolls or blinks cannot be paused and distracts, so it is shown as ordinary text.',
   },
   page_refreshes: {
     title: 'Page reloads on its own',

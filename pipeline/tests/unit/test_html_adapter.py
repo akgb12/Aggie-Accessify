@@ -279,3 +279,50 @@ def test_an_xhtml_page_that_names_its_encoding_is_read() -> None:
     written = write_html(source, ir, "", "en")
     assert verify_html(source, written.text, [], wrapped=True) == []
     assert check_html(written.text)["language"]
+
+
+def test_a_bold_first_row_becomes_header_cells_that_look_the_same() -> None:
+    source = "<table><tr><td><b>Week</b><td><b>Topic</b><tr><td>1<td>Intro</table>"
+    ir = parse_html(source, "t.html", set())
+    assert "table_without_headers" not in [issue.code for issue in ir.issues]
+    written = write_html(source, ir, "", "").text
+    assert (
+        '<th style="font-weight: inherit; text-align: inherit" scope="col"><b>Week</b>' in written
+    )
+    assert verify_html(source, written, [], wrapped=True) == []
+    # Styles that name table cells would stop reaching a header cell, so the row stays
+    styled = "<style>td { padding: 4px }</style>" + source
+    assert "promote_header_row" not in [
+        key for e in parse_html(styled, "s.html", set()).elements.values() for key in e.attrs
+    ]
+
+
+def test_frames_and_search_boxes_are_named_from_what_they_are() -> None:
+    source = (
+        "<h2>Lecture video</h2><iframe src='https://www.youtube.com/embed/x'></iframe>"
+        "<form><input type=search name=q><button>Go</button></form>"
+    )
+    ir = parse_html(source, "f.html", set())
+    written = write_html(source, ir, "", "").text
+    assert 'title="YouTube video: Lecture video"' in written
+    assert 'aria-label="Search"' in written
+    assert verify_html(source, written, [], wrapped=True) == []
+
+
+def test_moving_text_stands_still_and_sub_lists_join_their_item() -> None:
+    source = (
+        "<body><marquee>News</marquee><ul><li>a</li>\n<ul><li>a1</li></ul><li>b</li></ul></body>"
+    )
+    ir = parse_html(source, "m.html", set())
+    written = write_html(source, ir, "", "").text
+    assert "<div>News</div>" in written
+    assert "<ul><li>a\n<ul><li>a1</li></ul></li><li>b</li></ul>" in written
+    planned = [*json.loads(ir.metadata["colour_fixes"]), *json.loads(ir.metadata["reshaped"])]
+    assert verify_html(source, written, planned, wrapped=True) == []
+    assert "list_contains_other" not in [issue.code for issue in ir.issues]
+
+
+def test_a_list_that_only_indents_another_is_no_list_of_its_own() -> None:
+    source = "<ul>\n<ul><li>a</li><li>b</li></ul>\n</ul>"
+    written = write_html(source, parse_html(source, "l.html", set()), "", "").text
+    assert '<ul role="presentation">' in written

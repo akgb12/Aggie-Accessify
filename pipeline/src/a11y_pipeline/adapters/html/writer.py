@@ -63,6 +63,24 @@ class _Edits:
         self.edits.append(_Edit(start, end, text, len(self.edits)))
         return True
 
+    def free(self, start: int, end: int) -> bool:
+        return not any(e.start < end and start < e.end for e in self.edits if e.end > e.start)
+
+    def prepend_style(self, node: Node, css: str) -> bool:
+        # Put declarations first in the element's style attribute, or give it one
+        for found, start, end in start_tag_attributes(self.page, node):
+            if found != "style":
+                continue
+            written = self.page.source[start:end]
+            equals = written.find("=")
+            raw = written[equals + 1 :].strip() if equals >= 0 else ""
+            quote = raw[0] if raw[:1] in {'"', "'"} else '"'
+            inner = raw[1:-1] if raw[:1] in {'"', "'"} else raw
+            if quote == '"' and '"' in inner:
+                return False
+            return self.replace(start, end, f"style={quote}{css}; {inner}{quote}")
+        return self.set_attribute(node, "style", css)
+
     def insert(self, at: int, text: str) -> None:
         self.edits.append(_Edit(at, at, text, len(self.edits)))
 
@@ -166,6 +184,9 @@ def _set_heading(edits: _Edits, element: Element, node: Node, level: int) -> boo
 
 
 def _table(edits: _Edits, element: Element, node: Node) -> list[OutputOperation]:
+    promoted = element.attrs.get("promote_header_row") or []
+    if promoted:
+        return _promote_header_row(edits, element, promoted)
     if element.attrs.get("mark_layout"):
         if edits.set_attribute(node, "role", "presentation"):
             return [_operation(element, "mark_layout_table", {})]
@@ -187,6 +208,37 @@ def _table(edits: _Edits, element: Element, node: Node) -> list[OutputOperation]
     if not scoped:
         return []
     return [_operation(element, "set_header_scope", {"cells": scoped})]
+
+
+# What keeps a header cell looking like the data cell it was
+KEEP_CELL_LOOK = "font-weight: inherit; text-align: inherit"
+
+
+def _promote_header_row(edits: _Edits, element: Element, cells: list[int]) -> list[OutputOperation]:
+    # Each <td> of the first row becomes <th scope="col">, with its look kept
+    page = edits.page
+    planned: list[tuple[int, int, str]] = []
+    for index in cells:
+        if index >= len(page.nodes):
+            return []
+        cell = page.nodes[index]
+        name = page.source[cell.start + 1 : cell.start + 3]
+        if cell.tag != "td" or name.lower() != "td":
+            return []
+        planned.append((cell.start + 1, cell.start + 3, "TH" if name.isupper() else "th"))
+        if cell.end is not None:
+            closing = page.source[cell.end + 2 : cell.end + 4]
+            if closing.lower() == "td":
+                planned.append((cell.end + 2, cell.end + 4, "TH" if closing.isupper() else "th"))
+    if not all(edits.free(start, end) for start, end, _ in planned):
+        return []
+    for start, end, text in planned:
+        edits.replace(start, end, text)
+    for index in cells:
+        cell = page.nodes[index]
+        edits.prepend_style(cell, KEEP_CELL_LOOK)
+        edits.set_attribute(cell, "scope", "col")
+    return [_operation(element, "mark_header_row", {"cells": len(cells)})]
 
 
 def _rows(table: Node) -> list[Node]:
@@ -254,6 +306,22 @@ def _page_fixes(
         edits.insert(opening, "<main>")
         edits.insert(closing, "</main>")
         operations.append(_page_operation(ir, "wrap_main_content", {}))
+    reshaped = json.loads(ir.metadata.get("reshaped", "[]"))
+    if reshaped and all(page.source[e["start"] : e["end"]] == e["old"] for e in reshaped):
+        if all(edits.free(e["start"], e["end"]) for e in reshaped if e["end"] > e["start"]):
+            for edit in reshaped:
+                if edit["end"] > edit["start"]:
+                    edits.replace(edit["start"], edit["end"], edit["new"])
+                else:
+                    edits.insert(edit["start"], edit["new"])
+            operations.append(_page_operation(ir, "reshape_tags", {"edits": len(reshaped)}))
+    for named in json.loads(ir.metadata.get("named", "[]")):
+        index = named.get("node")
+        if isinstance(index, int) and index < len(page.nodes):
+            if edits.set_attribute(page.nodes[index], named["name"], named["value"]):
+                operations.append(
+                    _page_operation(ir, "name_" + page.nodes[index].tag, {"text": named["value"]})
+                )
     viewport = ir.metadata.get("viewport_fix")
     if viewport and viewport.isdigit() and int(viewport) < len(page.nodes):
         node = page.nodes[int(viewport)]
@@ -302,6 +370,8 @@ def _zoom_allowed(content: str) -> str:
 def verify_html(
     original: str, updated: str, colour_fixes: list[dict], wrapped: bool = False
 ) -> list[Issue]:
+    # colour_fixes holds every exact edit planned before writing: colours, and tags renamed or
+    # moved; the page with only those made is what the written page must match
     # Read the written page again: the same elements with the same words and attributes in
     # the same order, apart from the attributes fixes write, the title and the colours fixed
     recoloured = original
@@ -343,7 +413,15 @@ def _shape(text: str) -> list[tuple]:
             for name, value in element.attrib.items()
             if name not in FIXED_ATTRIBUTES
             and not (tag == "meta" and name == "content" and element.get("name") == "viewport")
+            and not (tag == "iframe" and name == "title")
         }
+        if tag == "th":
+            # A first row made header cells keeps its look; it is the same row
+            tag = "td"
+            style = attributes.pop("style", "")
+            style = style.removeprefix(KEEP_CELL_LOOK).removeprefix(";").strip()
+            if style:
+                attributes["style"] = style
         if tag in {"html", "head", "body"}:
             # Whether the parser builds these when the page leaves them out varies, so only
             # what the page wrote on them is compared
