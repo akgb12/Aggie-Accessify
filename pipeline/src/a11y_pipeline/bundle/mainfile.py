@@ -160,6 +160,42 @@ def is_text_main_file(path: Path) -> bool:
     return bool(data.strip()) and decode_text(data) is not None
 
 
+# Web pages, opened in a browser on their own
+HTML_SUFFIXES = (".html", ".htm")
+
+
+def is_html_main_file(path: Path) -> bool:
+    # A web page is text with at least one tag; a page saved by a browser beside a folder of
+    # its files is a page all the same
+    if path.suffix.lower() not in HTML_SUFFIXES or not path.is_file():
+        return False
+    try:
+        head = path.read_bytes()[:65536]
+    except OSError:
+        return False
+    if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return True
+    return bool(head.strip()) and b"\x00" not in head and b"<" in head
+
+
+def is_html_path(relative: str) -> bool:
+    # Pages that come with software (documentation in node_modules, a build folder) are not
+    # anyone's course material
+    path = PurePosixPath(relative)
+    if path.suffix.lower() not in HTML_SUFFIXES:
+        return False
+    return not any(part.startswith(".") or part in SOFTWARE_FOLDERS for part in path.parts)
+
+
+def list_html_main_files(root: Path) -> list[str]:
+    found = []
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root).as_posix()
+        if is_html_path(relative) and is_html_main_file(path):
+            found.append(relative)
+    return found
+
+
 def is_notes_path(relative: str) -> bool:
     # Notes are Markdown or plain text files outside hidden folders, such as an Obsidian vault's
     # .obsidian and .trash; Excalidraw drawings, which Obsidian also saves as Markdown, and the
@@ -207,6 +243,9 @@ def _validated_override(root: Path, main_file: str) -> str:
     elif suffix in TEXT_SUFFIXES:
         if not is_text_main_file(candidate):
             raise MainFileNotFoundError(f"File is not a plain text file: {main_file}")
+    elif suffix in HTML_SUFFIXES:
+        if not is_html_main_file(candidate):
+            raise MainFileNotFoundError(f"File is not a web page: {main_file}")
     elif not is_beamer_main_file(candidate):
         raise MainFileNotFoundError(f"File is not a Beamer main file: {main_file}")
     return candidate.relative_to(root_resolved).as_posix()
@@ -231,12 +270,13 @@ def list_office_main_files(root: Path) -> list[str]:
 
 
 def list_main_files(root: Path) -> list[str]:
-    # Every translatable entry point: Beamer sources, PowerPoint decks, Word documents and
-    # PDFs, or notes in Markdown or plain text when there is none of those
+    # Every translatable entry point: Beamer sources, PowerPoint decks, Word documents, PDFs
+    # and web pages, or notes in Markdown or plain text when there is none of those
     found = [
         *list_beamer_main_files(root),
         *list_office_main_files(root),
         *list_pdf_main_files(root),
+        *list_html_main_files(root),
     ]
     return sorted(found or list_notes_main_files(root))
 
@@ -251,7 +291,8 @@ def find_main_file(root: Path, main_file: str | None = None) -> str:
     candidates = list_main_files(root)
     if not candidates:
         raise MainFileNotFoundError(
-            "No Beamer main file, PowerPoint deck, Word document, PDF, Markdown or text file found"
+            "No Beamer main file, PowerPoint deck, Word document, PDF, web page, Markdown or text "
+            "file found"
         )
     if len(candidates) > 1:
         names = ", ".join(candidates)

@@ -5,7 +5,7 @@ from typing import Any
 
 from a11y_pipeline.adapters.docx.tagged_pdf import repair_document_tags
 from a11y_pipeline.adapters.pptx.tagged_pdf import export_tagged_pdf
-from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES
+from a11y_pipeline.bundle.mainfile import HTML_SUFFIXES, MARKDOWN_SUFFIXES
 from a11y_pipeline.evaluation.verapdf import run_verapdf
 from a11y_pipeline.ir.models import Issue
 from a11y_pipeline.runs.manifest import write_manifest
@@ -32,6 +32,9 @@ def write_office_outputs(output_dir: Path) -> tuple[list[dict[str, str]], list[I
     if updated.suffix.lower() in MARKDOWN_SUFFIXES:
         # The web page made from the Markdown is written with it
         return markdown_outputs(updated.suffix.lower(), (output_dir / "updated.html").is_file()), []
+    if updated.suffix.lower() in HTML_SUFFIXES:
+        # The updated page is itself the accessible web page
+        return html_outputs(updated.suffix.lower()), []
     issues: list[Issue] = []
     pdf = output_dir / "tagged.pdf"
     if not pdf.is_file():
@@ -40,7 +43,8 @@ def write_office_outputs(output_dir: Path) -> tuple[list[dict[str, str]], list[I
 
 
 def _updated_file(output_dir: Path) -> Path | None:
-    for suffix in (".pptx", ".docx", ".pdf", *MARKDOWN_SUFFIXES):
+    # A Markdown run's web page is also updated.html, so Markdown is looked for first
+    for suffix in (".pptx", ".docx", ".pdf", *MARKDOWN_SUFFIXES, *HTML_SUFFIXES):
         if (output_dir / f"updated{suffix}").is_file():
             return output_dir / f"updated{suffix}"
     return None
@@ -74,6 +78,14 @@ def markdown_outputs(suffix: str, page_made: bool) -> list[dict[str, str]]:
         outputs.append({"label": "Accessible web page (.html)", "path": "output/updated.html"})
     outputs.append({"label": "Changes (Text File)", "path": "output/changes.txt"})
     return outputs
+
+
+def html_outputs(suffix: str) -> list[dict[str, str]]:
+    # The fixed page and what changed
+    return [
+        {"label": f"Accessible web page ({suffix})", "path": f"output/updated{suffix}"},
+        {"label": "Changes (Text File)", "path": "output/changes.txt"},
+    ]
 
 
 def office_outputs(suffix: str, pdf_made: bool = False) -> list[dict[str, str]]:
