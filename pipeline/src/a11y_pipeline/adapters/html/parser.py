@@ -79,6 +79,8 @@ class _Builder:
     texts: list[str] = field(default_factory=list)
     # Which element each tag became, so a picture or link is reported with its block
     owners: dict[int, str] = field(default_factory=dict)
+    # Tables used only for layout, whose cells hold the page's own text
+    layout_tables: set[int] = field(default_factory=set)
     line_starts: list[int] = field(default_factory=list)
     body_px: float = 16.0
 
@@ -339,24 +341,7 @@ def _paragraph(node: Node, text: str, builder: _Builder) -> Element:
     candidate = (
         features is not None
         and len(builder.candidates) < MAX_CANDIDATES
-        and not any(
-            a.tag
-            in {
-                "li",
-                "td",
-                "th",
-                "table",
-                "blockquote",
-                "a",
-                "button",
-                "nav",
-                "footer",
-                "label",
-                "figcaption",
-                "caption",
-            }
-            for a in node.ancestors()
-        )
+        and not any(_holds_no_headings(ancestor, builder) for ancestor in node.ancestors())
     )
     element = builder.add(
         "paragraph",
@@ -368,6 +353,26 @@ def _paragraph(node: Node, text: str, builder: _Builder) -> Element:
     if candidate:
         builder.candidates.append(element.id)
     return element
+
+
+# A line inside these is part of something else, not a heading of the page
+NOT_HEADING_PLACES = {
+    "li", "blockquote", "a", "button", "nav", "footer", "label", "figcaption", "caption",
+}  # fmt: skip
+
+
+def _holds_no_headings(ancestor: Node, builder: _Builder) -> bool:
+    if ancestor.tag in NOT_HEADING_PLACES:
+        return True
+    if ancestor.tag in {"td", "th", "table"}:
+        # A table of data holds data; a table used for layout holds the page itself
+        table = (
+            ancestor
+            if ancestor.tag == "table"
+            else next((a for a in ancestor.ancestors() if a.tag == "table"), None)
+        )
+        return table is None or table.index not in builder.layout_tables
+    return False
 
 
 def _looks(node: Node, text: str, builder: _Builder) -> dict[str, object] | None:
@@ -618,7 +623,8 @@ def _table(node: Node, builder: _Builder) -> None:
     )
     element = builder.add(
         "table",
-        "\n".join(" | ".join(row) for row in rows),
+        # A layout table's words are read cell by cell as the page's own
+        "" if layout else "\n".join(" | ".join(row) for row in rows),
         node,
         "html_table",
         attrs={
@@ -633,7 +639,7 @@ def _table(node: Node, builder: _Builder) -> None:
         # A table used only to place things side by side is said to be one; its contents are
         # read as the page's own
         element.attrs["mark_layout"] = True
-        builder.elements[element.id] = element
+        builder.layout_tables.add(node.index)
         _visit_cells(node, builder)
         return
     line = builder.line(node)

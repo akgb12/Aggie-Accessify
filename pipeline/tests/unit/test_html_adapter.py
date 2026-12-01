@@ -197,6 +197,12 @@ def test_tables_say_whether_they_hold_data() -> None:
     ir = parse_html(source, "t.html", set())
     layout, data = (e for e in ir.elements.values() if e.semantic_type == "table")
     assert layout.attrs["mark_layout"] and not data.attrs["layout"]
+    # A layout table's cells are the page's own text: a bold line there may be a heading
+    page = "<table><tr><td><a href=a>Home</a><td><p><b>Announcements</b><p>Exam on Friday.</table>"
+    ir_page = parse_html(page, "o.html", set())
+    assert [
+        e.content["text"] for e in ir_page.elements.values() if e.attrs.get("heading_like")
+    ] == ["Announcements"]
     assert any(issue.code == "table_without_headers" for issue in ir.issues)
     written = write_html(source, ir, "", "")
     assert '<table role="presentation">' in written.text
