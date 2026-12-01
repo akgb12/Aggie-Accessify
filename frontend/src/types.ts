@@ -194,6 +194,10 @@ export interface ReviewElement {
   issues: ReviewIssue[]
   // What the update did besides writing text: a header row, a heading, a decorative mark
   note?: string | null
+  // The kind of part the element is in (slide, page or section), and that part's name, such as
+  // "Slide 3 · Welcome" or the heading it comes under; filled in when loaded
+  part_kind?: string | null
+  part_name?: string | null
 }
 
 export interface ReviewContainer {

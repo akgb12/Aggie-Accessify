@@ -3,11 +3,12 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { editorPath } from '../editorState'
-import { containerTitle } from '../format'
+import { containerTitle, materialOf } from '../format'
 import { usePersistentFlag } from '../hooks'
 import { needsAttention, statusGroup } from '../status'
 import type { ElementStatus, Review, ReviewElement, ReviewIssue, Run } from '../types'
 import type { WorkspaceData } from '../workspace'
+import DocumentView from './DocumentView'
 import ElementList from './ElementList'
 import EditorFrame from './EditorFrame'
 import Inspector from './Inspector'
@@ -85,11 +86,15 @@ export default function ReviewView({ run, review, projectName, workspace, files,
   }, [review])
 
   const attentionCount = review.elements.filter((element) => needsAttention(element.status)).length
+  const material = materialOf(review)
+  // A document without page pictures (notes, a web page) is read whole, not a page at a time
+  const wholeDocument = material === 'document' && review.pages.length === 0
+  const unit = material === 'slides' ? 'Slide' : 'Page'
   const pageElements = review.elements.filter(
     (element) => shownPages(element).includes(pageNumber) && visible.has(statusGroup(element.status)),
   )
   const flaggedOnPage = review.elements.filter(
-    (element) => shownPages(element).includes(pageNumber) && needsAttention(element.status),
+    (element) => (wholeDocument || shownPages(element).includes(pageNumber)) && needsAttention(element.status),
   )
   // Every element of the current slide, in reading order, whatever the status filter says
   const slideElements = (review.containers[pageNumber - 1]?.element_ids ?? [])
@@ -184,12 +189,15 @@ export default function ReviewView({ run, review, projectName, workspace, files,
               />
             }
             pages={
-              <PageThumbnails
-                pages={review.pages}
-                pageNumber={pageNumber}
-                flaggedPages={flaggedPages}
-                onPage={setPageNumber}
-              />
+              review.pages.length > 0 ? (
+                <PageThumbnails
+                  pages={review.pages}
+                  pageNumber={pageNumber}
+                  flaggedPages={flaggedPages}
+                  unit={unit}
+                  onPage={setPageNumber}
+                />
+              ) : null
             }
           />
         ) : null
@@ -226,12 +234,21 @@ export default function ReviewView({ run, review, projectName, workspace, files,
             </div>
           )}
           <div className="min-h-0 flex-1">
-            {review.pages.length > 0 ? (
+            {wholeDocument ? (
+              <DocumentView
+                review={review}
+                runId={run.id}
+                elementsById={elementsById}
+                selectedId={selectedId}
+                onSelect={select}
+              />
+            ) : review.pages.length > 0 ? (
               <PageViewer
                 pages={review.pages}
                 pageNumber={pageNumber}
                 elements={pageElements}
                 selectedId={selectedId}
+                unit={unit}
                 onSelect={select}
                 onPage={setPageNumber}
               />
@@ -259,7 +276,12 @@ export default function ReviewView({ run, review, projectName, workspace, files,
       }
       right={
         rightOpen ? (
-          <Inspector element={selected} pageNumber={pageNumber} flagged={flaggedOnPage} onSelect={select} />
+          <Inspector
+            element={selected}
+            place={wholeDocument ? 'This document' : `${unit} ${pageNumber}`}
+            flagged={flaggedOnPage}
+            onSelect={select}
+          />
         ) : null
       }
     />

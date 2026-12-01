@@ -12,26 +12,27 @@ function Heading({ children }: { children: React.ReactNode }) {
 }
 
 function PageSummary({
-  pageNumber,
+  place,
   flagged,
   onSelect,
 }: {
-  pageNumber: number
+  place: string
   flagged: ReviewElement[]
   onSelect: (id: string) => void
 }) {
+  const here = place === 'This document' ? 'in this document' : `on this ${place.split(' ')[0].toLowerCase()}`
   return (
     <div className="p-4">
-      <h2 className="text-base font-semibold text-slate-900">Page {pageNumber}</h2>
+      <h2 className="text-base font-semibold text-slate-900">{place}</h2>
       {flagged.length === 0 ? (
         <p className="mt-1 flex items-start gap-2 text-sm text-slate-500">
           <MousePointerClick aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
-          Nothing is flagged here. Click anything on the page to inspect it.
+          Nothing is flagged here. Select anything to inspect it.
         </p>
       ) : (
         <>
           <p className="mt-1 text-sm text-slate-500">
-            {flagged.length} item{flagged.length === 1 ? '' : 's'} need attention on this page.
+            {flagged.length} item{flagged.length === 1 ? ' needs' : 's need'} attention {here}.
           </p>
           <ul className="mt-3 space-y-1">
             {flagged.map((element) => {
@@ -47,8 +48,8 @@ function PageSummary({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-slate-800">{label.title}</span>
-                      <span className="block truncate text-xs text-slate-400">
-                        {statusLabel(element.status)} · {label.subtitle}
+                      <span className="block truncate text-xs text-slate-500">
+                        {statusLabel(element.status, element.type)} · {label.subtitle}
                       </span>
                     </span>
                   </button>
@@ -72,16 +73,17 @@ function sourceLabel(source: ReviewElement['source']): string {
 
 export default function Inspector({
   element,
-  pageNumber,
+  place,
   flagged,
   onSelect,
 }: {
   element: ReviewElement | null
-  pageNumber: number
+  // Where the reader is: "Slide 3", "Page 3" or "This document"
+  place: string
   flagged: ReviewElement[]
   onSelect: (id: string) => void
 }) {
-  if (!element) return <PageSummary pageNumber={pageNumber} flagged={flagged} onSelect={onSelect} />
+  if (!element) return <PageSummary place={place} flagged={flagged} onSelect={onSelect} />
   // The alt text has its own box below, so the heading names the kind of element
   const label = elementLabel({ ...element, alt: null })
   const source = element.source
@@ -94,7 +96,7 @@ export default function Inspector({
         <p className="mt-0.5 text-sm text-slate-500">{label.subtitle}</p>
         <p className="mt-2 flex items-center gap-2 text-sm font-medium" style={{ color: statusColor(element.status) }}>
           <StatusSwatch status={element.status} size={18} />
-          {statusLabel(element.status)}
+          {statusLabel(element.status, element.type)}
         </p>
         {element.note && <p className="mt-2 text-sm text-slate-600">{element.note}</p>}
       </div>
@@ -169,10 +171,14 @@ export default function Inspector({
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
           <dt className="text-slate-400">ID</dt>
           <dd className="break-all font-mono text-slate-700">{element.id}</dd>
-          <dt className="text-slate-400">PDF role</dt>
+          <dt className="text-slate-400">Role</dt>
           <dd>{element.role ?? '–'}</dd>
-          <dt className="text-slate-400">Pages</dt>
-          <dd>{element.pages.length > 0 ? element.pages.join(', ') : '–'}</dd>
+          {element.pages.length > 0 && (
+            <>
+              <dt className="text-slate-400">{element.part_kind === 'slide' ? 'Slides' : 'Pages'}</dt>
+              <dd>{element.pages.join(', ')}</dd>
+            </>
+          )}
           <dt className="text-slate-400">Source</dt>
           <dd className="font-mono">
             {sourceLabel(source)}

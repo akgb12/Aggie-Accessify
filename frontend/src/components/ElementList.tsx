@@ -1,6 +1,6 @@
 import { ListFilter, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { containerLabel, containerTitle, elementLabel, readsAsPages } from '../format'
+import { containerTitle, documentSections, elementLabel, kindLabel, materialOf, partName } from '../format'
 import { needsAttention, statusGroup, statusLabel } from '../status'
 import type { ElementStatus, Review, ReviewElement } from '../types'
 import { cx } from './classes'
@@ -31,7 +31,13 @@ export default function ElementList({
   onShowAll,
   onSelect,
 }: Props) {
-  const [scope, setScope] = useState<'page' | 'all'>('page')
+  const slides = materialOf(review) === 'slides'
+  // A file with pictures of its slides or pages can be looked at one at a time; a document
+  // read whole (notes, a web page) has no pages to choose
+  const paged = review.pages.length > 0
+  const unit = slides ? 'Slide' : 'Page'
+  const [chosenScope, setScope] = useState<'page' | 'all'>('page')
+  const scope = paged ? chosenScope : 'all'
   const [query, setQuery] = useState('')
   const list = useRef<HTMLDivElement>(null)
 
@@ -51,22 +57,32 @@ export default function ElementList({
     const needle = query.trim().toLowerCase()
     const result: { id: string; title: string; elements: ReviewElement[] }[] = []
     let hiddenCount = 0
-    for (const container of review.containers) {
+    const matches = (element: ReviewElement) => {
+      if (!visible.has(statusGroup(element.status))) return false
+      if (!needle) return true
+      return `${element.text ?? ''} ${element.type} ${element.alt ?? ''} ${elementLabel(element).subtitle}`
+        .toLowerCase()
+        .includes(needle)
+    }
+    if (!paged && !slides) {
+      // A document read whole is listed under its headings, as a reader meets them
+      for (const section of documentSections(review)) {
+        hiddenCount += section.elements.filter((element) => !visible.has(statusGroup(element.status))).length
+        const elements = section.elements.filter(matches)
+        if (elements.length > 0) result.push({ id: section.key, title: section.name, elements })
+      }
+      return { groups: result, hidden: hiddenCount }
+    }
+    for (const [position, container] of review.containers.entries()) {
       if (scope === 'page' && !container.rendered_pages.includes(pageNumber)) continue
       const all = byContainer.get(container.id) ?? []
       hiddenCount += all.filter((element) => !visible.has(statusGroup(element.status))).length
-      const elements = all.filter((element) => {
-        if (!visible.has(statusGroup(element.status))) return false
-        if (!needle) return true
-        return `${element.text ?? ''} ${element.type} ${element.alt ?? ''} ${elementLabel(element).subtitle}`
-          .toLowerCase()
-          .includes(needle)
-      })
+      const elements = all.filter(matches)
       if (elements.length === 0) continue
-      result.push({ id: container.id, title: containerTitle(container, elementsById), elements })
+      result.push({ id: container.id, title: partName(container, containerTitle(container, elementsById), position), elements })
     }
     return { groups: result, hidden: hiddenCount }
-  }, [review, elementsById, visible, scope, pageNumber, query])
+  }, [review, elementsById, visible, scope, pageNumber, query, paged, slides])
 
   const hiddenStatuses = Object.keys(counts).length - visible.size
 
@@ -79,13 +95,13 @@ export default function ElementList({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={readsAsPages(review) ? 'Search the document' : 'Search slides'}
+            placeholder={slides ? 'Search the slides' : 'Search the document'}
             className="h-9 w-full rounded-md border border-slate-300 pl-8 pr-3 text-sm placeholder:text-slate-400"
           />
         </label>
         <div className="flex items-center justify-between">
           <div role="group" aria-label="Scope" className="flex gap-1 text-sm">
-            {(['page', 'all'] as const).map((value) => (
+            {(paged ? (['page', 'all'] as const) : []).map((value) => (
               <button
                 key={value}
                 aria-pressed={scope === value}
@@ -95,7 +111,7 @@ export default function ElementList({
                   scope === value ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-600 hover:bg-slate-100',
                 )}
               >
-                {value === 'page' ? `Page ${pageNumber}` : readsAsPages(review) ? 'All pages' : 'All slides'}
+                {value === 'page' ? `${unit} ${pageNumber}` : `All ${unit.toLowerCase()}s`}
               </button>
             ))}
           </div>
@@ -124,7 +140,7 @@ export default function ElementList({
               {query.trim()
                 ? 'Nothing matches your search.'
                 : hidden > 0
-                  ? `Nothing needs attention ${scope === 'page' ? 'on this page' : 'here'}.`
+                  ? `Nothing needs attention ${scope === 'page' ? `on this ${unit.toLowerCase()}` : 'here'}.`
                   : 'No elements here.'}
             </p>
             {hidden > 0 && (
@@ -137,15 +153,14 @@ export default function ElementList({
         {groups.map((group) => (
           <section key={group.id} className="mb-2">
             <h2 className="sticky top-0 z-10 truncate bg-background px-2 py-1 text-xs font-semibold text-slate-700">
-              {containerLabel(group.id)}
-              {group.title && <span className="ml-1 font-normal text-slate-400">· {group.title}</span>}
+              {group.title}
             </h2>
             <ul>
               {group.elements.map((element) => {
                 const label = elementLabel(element)
                 const flagged = needsAttention(element.status)
-                // The slide is already named by the group header, so show only what is extra
-                const context = label.subtitle.replace(/^[^·]*(?: · )?/, '')
+                // The slide or section is already named by the group header, so show only what is extra
+                const context = kindLabel(element)
                 return (
                   <li key={element.id}>
                     <button
@@ -161,8 +176,8 @@ export default function ElementList({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-slate-800">{label.title}</span>
-                        <span className="block truncate text-xs text-slate-400">
-                          {flagged && <span className="font-medium text-slate-600">{statusLabel(element.status)}</span>}
+                        <span className="block truncate text-xs text-slate-500">
+                          {flagged && <span className="font-medium text-slate-600">{statusLabel(element.status, element.type)}</span>}
                           {flagged && context && ' · '}
                           {context}
                         </span>

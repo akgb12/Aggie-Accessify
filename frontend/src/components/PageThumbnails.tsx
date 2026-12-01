@@ -7,11 +7,13 @@ export default function PageThumbnails({
   pages,
   pageNumber,
   flaggedPages,
+  unit = 'Page',
   onPage,
 }: {
   pages: ReviewPage[]
   pageNumber: number
   flaggedPages: Set<number>
+  unit?: 'Slide' | 'Page'
   onPage: (page: number) => void
 }) {
   const list = useRef<HTMLDivElement>(null)
@@ -29,7 +31,7 @@ export default function PageThumbnails({
               type="button"
               onClick={() => onPage(page.number)}
               aria-current={page.number === pageNumber ? 'page' : undefined}
-              aria-label={`Go to page ${page.number}${flaggedPages.has(page.number) ? ', has items to review' : ''}`}
+              aria-label={`Go to ${unit.toLowerCase()} ${page.number}${flaggedPages.has(page.number) ? ', has items to review' : ''}`}
               style={{ aspectRatio: `${page.width_points} / ${page.height_points}` }}
               className={cx(
                 'relative block w-full overflow-hidden rounded-md border-2 bg-background ring-1 ring-slate-200',

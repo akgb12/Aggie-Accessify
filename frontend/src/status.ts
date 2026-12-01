@@ -40,7 +40,10 @@ export function statusColor(status: string): string {
   return statusStyle(status).color
 }
 
-export function statusLabel(status: string): string {
+// What a status means for this element: the AI describes pictures and equations, and sets
+// everything else it decides, such as which lines are headings
+export function statusLabel(status: string, type?: string): string {
+  if (status === 'model_generated' && type && !['figure', 'formula'].includes(type)) return 'Set by AI'
   return statusStyle(status).label
 }
 

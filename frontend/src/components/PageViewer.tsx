@@ -14,6 +14,8 @@ interface Props {
   pageNumber: number
   elements: ReviewElement[]
   selectedId: string | null
+  // What one picture is: a slide of a deck or a page of a document
+  unit?: 'Slide' | 'Page'
   onSelect: (id: string) => void
   onPage: (page: number) => void
 }
@@ -45,7 +47,16 @@ function IconButton({
   )
 }
 
-export default function PageViewer({ pages, pageNumber, elements, selectedId, onSelect, onPage }: Props) {
+export default function PageViewer({
+  pages,
+  pageNumber,
+  elements,
+  selectedId,
+  unit = 'Page',
+  onSelect,
+  onPage,
+}: Props) {
+  const word = unit.toLowerCase()
   const page = pages.find((candidate) => candidate.number === pageNumber) ?? pages[0]
   const pane = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -62,7 +73,7 @@ export default function PageViewer({ pages, pageNumber, elements, selectedId, on
     return () => observer.disconnect()
   }, [])
 
-  if (!page) return <p className="p-6 text-sm text-slate-600">No page pictures were made for this run.</p>
+  if (!page) return <p className="p-6 text-sm text-slate-600">No {word} pictures were made for this run.</p>
 
   // Fit the whole slide inside the pane, then apply the zoom on top
   const availableWidth = Math.max(0, size.width - PADDING * 2)
@@ -87,11 +98,11 @@ export default function PageViewer({ pages, pageNumber, elements, selectedId, on
     >
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-background px-2">
         <div className="flex items-center gap-1">
-          <IconButton label="Previous page" disabled={pageNumber <= 1} onClick={() => onPage(pageNumber - 1)}>
+          <IconButton label={`Previous ${word}`} disabled={pageNumber <= 1} onClick={() => onPage(pageNumber - 1)}>
             <ChevronLeft aria-hidden className="h-4 w-4" />
           </IconButton>
           <label className="flex items-center gap-1.5 text-sm text-slate-600">
-            <span className="sr-only">Page number</span>
+            <span className="sr-only">{unit} number</span>
             <input
               type="number"
               min={1}
@@ -104,7 +115,7 @@ export default function PageViewer({ pages, pageNumber, elements, selectedId, on
             />
             <span aria-hidden>/ {pages.length}</span>
           </label>
-          <IconButton label="Next page" disabled={pageNumber >= pages.length} onClick={() => onPage(pageNumber + 1)}>
+          <IconButton label={`Next ${word}`} disabled={pageNumber >= pages.length} onClick={() => onPage(pageNumber + 1)}>
             <ChevronRight aria-hidden className="h-4 w-4" />
           </IconButton>
         </div>
@@ -118,7 +129,7 @@ export default function PageViewer({ pages, pageNumber, elements, selectedId, on
           <IconButton label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => setZoom(Math.min(MAX_ZOOM, zoom * ZOOM_STEP))}>
             <ZoomIn aria-hidden className="h-4 w-4" />
           </IconButton>
-          <IconButton label="Fit the page to the window" disabled={zoom === 1} onClick={() => setZoom(1)}>
+          <IconButton label={`Fit the ${word} to the window`} disabled={zoom === 1} onClick={() => setZoom(1)}>
             <Maximize aria-hidden className="h-4 w-4" />
           </IconButton>
         </div>

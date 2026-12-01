@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   containerLabel,
   containerTitle,
+  materialOf,
+  partName,
+  withPartKinds,
+  documentSections,
   elementLabel,
   fileKind,
   formatBytes,
@@ -147,5 +151,48 @@ describe('element wording', () => {
     const label = elementLabel({ id: 'slide_01/paragraph_01', type: 'paragraph', text: 'word '.repeat(40) })
     expect(label.title.length).toBeLessThanOrEqual(70)
     expect(label.title.endsWith('…')).toBe(true)
+  })
+})
+
+describe('slides and documents', () => {
+  const review = (source_format: string, kind: string) => ({ source_format, containers: [{ id: 'slide_01', kind }] })
+
+  it('tells slides from documents by format and by what the parts are', () => {
+    expect(materialOf(review('pptx', 'slide'))).toBe('slides')
+    expect(materialOf(review('tex-beamer', 'slide'))).toBe('slides')
+    expect(materialOf(review('pdf', 'slide'))).toBe('slides')
+    expect(materialOf(review('pdf', 'page'))).toBe('document')
+    for (const format of ['docx', 'markdown', 'text', 'html']) expect(materialOf(review(format, 'section'))).toBe('document')
+  })
+
+  it('names a part by what it is, whatever its id says', () => {
+    expect(containerLabel('slide_02', 'section')).toBe('Section 2')
+    expect(containerLabel('slide_02', 'page')).toBe('Page 2')
+    expect(containerLabel('slide_02', 'slide')).toBe('Slide 2')
+    expect(partName({ id: 'slide_02', kind: 'section' }, 'Grading', 1)).toBe('Grading')
+    expect(partName({ id: 'slide_01', kind: 'section' }, '', 0)).toBe('Start of the document')
+    expect(partName({ id: 'slide_03', kind: 'slide' }, 'Welcome', 2)).toBe('Slide 3 · Welcome')
+  })
+
+  it('calls a heading in a document a heading, and places each element under its heading', () => {
+    const loaded = withPartKinds({
+      source_format: 'markdown',
+      pages: [],
+      containers: [
+        { id: 'slide_01', kind: 'section', title_element_id: null, element_ids: ['slide_01/paragraph_01', 'slide_01/heading_01', 'slide_01/paragraph_02', 'slide_01/figure_01'] },
+      ],
+      elements: [
+        { id: 'slide_01/paragraph_01', type: 'paragraph', text: 'Welcome.', role: null },
+        { id: 'slide_01/heading_01', type: 'heading', text: 'Grading', role: 'H2' },
+        { id: 'slide_01/paragraph_02', type: 'paragraph', text: 'Weights', role: 'H3' },
+        { id: 'slide_01/figure_01', type: 'figure', text: null, role: null },
+      ],
+    })
+    expect(elementLabel(loaded.elements[1])).toEqual({ title: 'Grading', subtitle: 'Grading · Heading 2' })
+    expect(elementLabel(loaded.elements[2]).subtitle).toBe('Weights · Heading 3')
+    expect(elementLabel(loaded.elements[0]).subtitle).toBe('Start of the document · Text')
+    const sections = documentSections(loaded)
+    expect(sections.map((section) => section.name)).toEqual(['Start of the document', 'Grading', 'Weights'])
+    expect(sections[2].elements.map((element) => element.type)).toEqual(['paragraph', 'figure'])
   })
 })
