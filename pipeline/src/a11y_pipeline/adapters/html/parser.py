@@ -50,9 +50,15 @@ HEADING_NAME = re.compile(r"(^|[-_\s])(title|heading|header|subtitle|subhead|hea
 SPACER_NAME = re.compile(r"(spacer|blank|pixel|clear|transparent|shim)\.(gif|png)$", re.I)
 SPACER_SIDE = 3
 LANGUAGE_CODE = re.compile(r"^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$")
-DATA_URI = re.compile(r"^data:(image/[\w.+-]+)?(;[\w=.+-]+)*?(;base64)?,", re.IGNORECASE)
+DATA_URI = re.compile(r"^data:([\w.+-]+/[\w.+-]+)?(;[\w=.+-]+)*?(;base64)?,", re.IGNORECASE)
 TYPED_BULLET = re.compile(r"^\s*([•◦▪▫‣∙·*\-–]|\(?\d{1,2}[.)])\s+\S")
 TEX_DELIMITERS = re.compile(r"\\\(|\\\[|\$\$")
+# Scripts that draw maths, colour code or count visitors, and never move the page's parts
+KNOWN_SCRIPTS = re.compile(
+    r"mathjax|katex|highlight(\.min)?\.js|prism|googletagmanager|google-analytics|gtag|"
+    r"polyfill|require\.js|plotly",
+    re.IGNORECASE,
+)
 LABELLED_INPUTS = {"text", "email", "password", "search", "tel", "url", "number", "date",
                    "datetime-local", "month", "week", "time", "color", "file", "range",
                    "checkbox", "radio", ""}  # fmt: skip
@@ -218,6 +224,9 @@ def _element(node: Node, builder: _Builder) -> None:
         _formula(node, builder)
         return
     if tag == "img" or (tag == "input" and node.attrs.get("type", "").lower() == "image"):
+        _figure(node, builder)
+        return
+    if tag in {"embed", "object"} and _shown_file(node) is not None:
         _figure(node, builder)
         return
     if tag in {"svg", "iframe", "video", "audio", "object", "canvas", "embed"}:
@@ -415,9 +424,25 @@ def _inline_findings(node: Node, builder: _Builder) -> None:
             _formula(child, builder)
 
 
+def _shown_file(node: Node) -> str | None:
+    # What a picture shows: an image's src, or the PDF or picture an <embed> or <object> shows,
+    # as pandoc writes a PDF figure
+    if node.tag in {"img", "input"}:
+        return node.attrs.get("src", "").strip()
+    src = (node.attrs.get("src") or node.attrs.get("data") or "").strip()
+    kind = node.attrs.get("type", "").lower()
+    picture = DATA_URI.match(src) is not None and re.match(
+        r"data:(application/pdf|image/)", src, re.IGNORECASE
+    )
+    named = re.search(r"\.(pdf|png|jpe?g|gif|webp)$", src.split("?", 1)[0], re.IGNORECASE)
+    if picture or named or kind == "application/pdf" or kind.startswith("image/"):
+        return src
+    return None
+
+
 def _figure(node: Node, builder: _Builder) -> None:
-    src = node.attrs.get("src", "").strip()
-    alt = node.attrs.get("alt")
+    src = _shown_file(node) or ""
+    alt = node.attrs.get("alt") if node.tag in {"img", "input"} else None
     role = node.attrs.get("role", "").strip().lower()
     named = (node.attrs.get("aria-label", "") or node.attrs.get("aria-labelledby", "")).strip()
     data = DATA_URI.match(src) is not None
@@ -443,6 +468,8 @@ def _figure(node: Node, builder: _Builder) -> None:
     }
     if data:
         attrs["kind"] = (DATA_URI.match(src).group(1) or "image").lower()  # type: ignore[union-attr]
+    if src.lower().startswith("data:application/pdf") or src.lower().split("?")[0].endswith(".pdf"):
+        attrs["kind"] = "application/pdf"
     accessibility = Accessibility(status="needs_description")
     if usable or named:
         accessibility = Accessibility(alt_text=text or named, status="done", locked=True)
@@ -824,6 +851,11 @@ def _page_checks(builder: _Builder, metadata: dict[str, str]) -> None:
         metadata["language_invalid"] = language
         language = ""
     metadata["language"] = language
+    # Word writes the language on the body; it is the page's language too
+    body = page.first("body")
+    written = (body.attrs.get("lang", "") if body is not None else "").strip()
+    if not language and LANGUAGE_CODE.match(written):
+        metadata["language_written"] = written
     title = page.first("title")
     metadata["title"] = title.words() if title is not None else ""
     metadata["doctype"] = "yes" if page.doctype else ""
@@ -875,7 +907,15 @@ def _main_landmark(builder: _Builder, metadata: dict[str, str]) -> None:
     if any(node.tag == "main" or node.attrs.get("role", "") == "main" for node in page.nodes):
         return
     body = page.first("body")
-    if body is None or body.start < 0:
+    if body is None:
+        # A page written without a body tag, such as the body of a Canvas page, has its
+        # content put inside <main> as it stands
+        if any(node.tag in {"frameset", "frame"} for node in page.nodes) or not builder.elements:
+            return
+        if not _scripts_may_move_things(page) and not _css_reaches_body_children(builder):
+            metadata["main_wrap"] = "yes"
+        return
+    if body.start < 0:
         return
     shown = [
         child
@@ -895,9 +935,29 @@ def _main_landmark(builder: _Builder, metadata: dict[str, str]) -> None:
     display, _ = builder.styles.declared(body).get("display", (None, False))
     if display is not None and display.value.lower() not in {"block", ""}:
         return
-    if any(node.tag == "script" for node in page.nodes) or _css_reaches_body_children(builder):
+    if _scripts_may_move_things(page) or _css_reaches_body_children(builder):
         return
     metadata["main_wrap"] = "yes"
+
+
+def _scripts_may_move_things(page: Page) -> bool:
+    # A script may look for what is directly inside the body. Maths, code highlighting and
+    # visitor counts do not; anything else might
+    for node in page.nodes:
+        if node.tag != "script":
+            continue
+        kind = node.attrs.get("type", "").lower()
+        if kind and "javascript" not in kind and kind != "module":
+            continue
+        src = node.attrs.get("src", "").lower()
+        if src:
+            if not KNOWN_SCRIPTS.search(src):
+                return True
+            continue
+        code = page.source[node.start_end : node.end] if node.end is not None else ""
+        if re.search(r"body|childNodes|children|firstChild|lastChild|insertBefore|innerHTML", code):
+            return True
+    return False
 
 
 def _css_reaches_body_children(builder: _Builder) -> bool:
@@ -958,11 +1018,34 @@ def _typed_lists(builder: _Builder) -> None:
         run = []
 
 
+def _top_heading(builder: _Builder) -> None:
+    # A page with no level 1 heading whose first heading opens the page and has no other
+    # heading at its level or above, such as make4ht's <h2> title or a Canvas page's first
+    # <h2>, is headed by it
+    headings = [builder.elements[e] for e in builder.headings]
+    if not headings or any(int(h.attrs["level"]) == 1 for h in headings):
+        return
+    first = headings[0]
+    level = int(first.attrs["level"])
+    if any(int(h.attrs["level"]) <= level for h in headings[1:]):
+        return
+    order = [e for c in builder.containers for e in c.element_ids]
+    before = [
+        e for e in order[: order.index(first.id)] if builder.elements[e].semantic_type != "figure"
+    ]
+    if len(before) > 2:
+        return
+    first.attrs["source_level"] = level
+    first.attrs["level"] = 1
+    first.accessibility.role = "H1"
+
+
 def _finish(builder: _Builder, metadata: dict[str, str]) -> None:
     # The outline step decides lines shown as headings and, when the page has none, a title
+    _top_heading(builder)
     _describe_candidates(builder)
     texts = [text for text in builder.texts if text]
-    guessed = guess_language(texts)
+    guessed = metadata.pop("language_written", "") or guess_language(texts)
     if not metadata.get("language") and guessed:
         metadata["language_proposed"] = guessed
     title = metadata.get("title", "")

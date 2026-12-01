@@ -1,13 +1,15 @@
 from dataclasses import dataclass, field
 
 from a11y_pipeline.adapters.html.css import Declaration, Styles, blend
-from a11y_pipeline.adapters.html.source import Node, Page, Text
+from a11y_pipeline.adapters.html.source import Node, Page, Text, start_tag_attributes
 from a11y_pipeline.evaluation.contrast import contrast_ratio, readable_colour, required_ratio
 
 # Text too faint to read on its background, found from the page's own colours and fixed where
 # the colour is written: the one CSS value, style attribute or <font color> changes to the
 # nearest shade that passes, for every piece of text that colour paints, so no other text gets
-# worse. Text whose colours this cannot know for certain is left alone.
+# worse. Text left in the browser's own colour (black, or a link's blue) on a background the
+# page sets gets a colour of its own, on the link or on the element that sets the background.
+# Text whose colours this cannot know for certain is left alone.
 
 # Text in these is not shown as page text, or is shown by the browser in its own colours
 SKIPPED_PARENTS = {"option", "script", "style", "title", "textarea"}
@@ -95,15 +97,7 @@ def plan_contrast(page: Page, styles: Styles) -> ContrastPlan:
             continue
         worst = min(failing, key=lambda use: use.ratio / use.required)
         if key is None:
-            plan.unfixed.append(
-                Unfixed(
-                    worst.node.index,
-                    worst.words,
-                    worst.ratio,
-                    worst.required,
-                    "the text keeps the browser's own colour on a background the page sets",
-                )
-            )
+            _default_colours(page, styles, group, plan)
             continue
         declaration = sources[key]
         if declaration.start < 0:
@@ -144,6 +138,99 @@ def plan_contrast(page: Page, styles: Styles) -> ContrastPlan:
         )
     plan.fixes.sort(key=lambda fix: fix.start)
     return plan
+
+
+def _default_colours(page: Page, styles: Styles, group: list[_Use], plan: ContrastPlan) -> None:
+    # Text in the browser's own colour: a link gets its own readable colour, other text takes
+    # one from the element whose background it is on, so all the text inside it agrees
+    owners: dict[int, list[_Use]] = {}
+    for use in group:
+        owner = _link(use.node) or _background_owner(styles, use.node)
+        if owner is not None:
+            owners.setdefault(owner.index, []).append(use)
+    for index, uses in owners.items():
+        failing = [use for use in uses if use.ratio < use.required]
+        if not failing:
+            continue
+        worst = min(failing, key=lambda use: use.ratio / use.required)
+        owner = page.nodes[index]
+        fix = _readable_for_all(uses, worst)
+        edit = _colour_attribute(page, owner, fix[0]) if fix is not None else None
+        if fix is None or edit is None:
+            plan.unfixed.append(
+                Unfixed(
+                    worst.node.index,
+                    worst.words,
+                    worst.ratio,
+                    worst.required,
+                    "the text keeps the browser's own colour, and no single shade could be "
+                    "set for it",
+                )
+            )
+            continue
+        start, end, new = edit
+        plan.fixes.append(
+            ColourFix(
+                start=start,
+                end=end,
+                old=page.source[start:end],
+                new=new,
+                node=worst.node.index,
+                words=worst.words,
+                ratio_before=worst.ratio,
+                ratio_after=fix[1],
+            )
+        )
+
+
+def _link(node: Node) -> Node | None:
+    return next(
+        (n for n in [node, *node.ancestors()] if n.tag in {"a", "area"} and "href" in n.attrs),
+        None,
+    )
+
+
+def _background_owner(styles: Styles, node: Node) -> Node | None:
+    # The element whose background colour the text is on
+    background = styles.style(node).background_from
+    if background is None:
+        return None
+    for candidate in [node, *node.ancestors()]:
+        if candidate.tag == "#document":
+            return None
+        declared, _ = styles.declared(candidate).get("background-color", (None, False))
+        if declared is background:
+            return candidate
+    return None
+
+
+def _colour_attribute(
+    page: Page, node: Node, colour: tuple[int, int, int]
+) -> tuple[int, int, str] | None:
+    # The edit giving an element a colour of its own: added to the start of its style
+    # attribute, or as a new style attribute
+    if node.start < 0:
+        return None
+    value = "color: #" + "".join(f"{part:02x}" for part in colour)
+    for name, start, end in start_tag_attributes(page, node):
+        if name != "style":
+            continue
+        written = page.source[start:end]
+        equals = written.find("=")
+        if equals < 0:
+            return start, end, f'style="{value}"'
+        raw = written[equals + 1 :].strip()
+        quote = raw[0] if raw[:1] in {'"', "'"} else '"'
+        inner = raw[1:-1] if raw[:1] in {'"', "'"} else raw
+        if quote == '"' and '"' in inner:
+            return None
+        return start, end, f"style={quote}{value}; {inner}{quote}"
+    raw = page.source[node.start : node.start_end]
+    closing = len(raw) - 2 if raw.endswith("/>") else len(raw) - 1
+    while closing > 0 and raw[closing - 1].isspace():
+        closing -= 1
+    at = node.start + closing
+    return at, at, f' style="{value}"'
 
 
 def _readable_for_all(group: list[_Use], worst: _Use) -> tuple[tuple[int, int, int], float] | None:

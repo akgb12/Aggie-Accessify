@@ -107,8 +107,10 @@ def _screen(media: str) -> bool:
 
 
 def _read_rules(text: str, base: int, sheet: Sheet) -> None:
-    # Comments become spaces, so every position still points at the same character
+    # Comments, and the "<!--" and "-->" old pages wrap their styles in, become spaces, so every
+    # position still points at the same character
     text = COMMENT.sub(lambda match: " " * len(match.group(0)), text)
+    text = text.replace("<!--", "    ").replace("-->", "   ")
     at = 0
     while at < len(text):
         open_brace = text.find("{", at)

@@ -31,6 +31,7 @@ from a11y_pipeline.evaluation.concepts import build_figure_concepts
 from a11y_pipeline.evaluation.html_checks import check_html
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
 from a11y_pipeline.render.ocr import ocr_words
+from a11y_pipeline.render.pages import RenderError, render_pages
 from a11y_pipeline.render.pixeldiff import PixelCheck
 
 # A web page is made accessible in its own file: pictures get their descriptions in their alt
@@ -108,7 +109,12 @@ class HtmlAdapter:
                 if page is None:
                     decoded = decode_page((bundle.root / bundle.main_file).read_bytes())
                     page = read_page(decoded.text if decoded is not None else "")
-                prepared = _figure_input(bundle, ir, element, _picture_bytes(bundle, page, element))
+                data = _picture_bytes(bundle, page, element)
+                if data is not None and data.lstrip()[:5] == b"%PDF-":
+                    data = _first_page(
+                        data, run_root / "figure_pdfs" / element.id.replace("/", "-")
+                    )
+                prepared = _figure_input(bundle, ir, element, data)
                 if prepared is None:
                     element.accessibility.status = "needs_review"
                     ir.issues.append(_no_image(element))
@@ -202,6 +208,21 @@ def _picture_bytes(bundle: Bundle, page, element: Element) -> bytes | None:
         return (bundle.root / asset).read_bytes()
     except OSError:
         return None
+
+
+# A PDF figure, as pandoc embeds one, is shown to the describer as a picture of its first page
+PDF_FIGURE_DPI = 150
+
+
+def _first_page(data: bytes, folder: Path) -> bytes | None:
+    folder.mkdir(parents=True, exist_ok=True)
+    source = folder / "figure.pdf"
+    source.write_bytes(data)
+    try:
+        pages = render_pages(source, folder, dpi=PDF_FIGURE_DPI)
+    except RenderError:
+        return None
+    return pages[0].read_bytes() if pages else None
 
 
 def _figure_input(

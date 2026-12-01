@@ -5,10 +5,10 @@ import re
 from dataclasses import dataclass
 
 from lxml import etree
-from lxml import html as lxml_html
 
 from a11y_pipeline.adapters.html.source import Node, Page, read_page, start_tag_attributes
 from a11y_pipeline.adapters.markdown.writer import _new_alt, heading_levels
+from a11y_pipeline.evaluation.html_checks import parse_page
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
 from a11y_pipeline.synthesis.plan import OutputOperation
 
@@ -20,7 +20,16 @@ from a11y_pipeline.synthesis.plan import OutputOperation
 # it, and the written page is read again to prove it.
 
 # Attributes a fix may add or change; any other difference means the page changed
-FIXED_ATTRIBUTES = {"alt", "role", "aria-level", "scope", "lang", "alttext"}
+FIXED_ATTRIBUTES = {
+    "alt",
+    "role",
+    "aria-level",
+    "scope",
+    "lang",
+    "alttext",
+    "aria-label",
+    "aria-hidden",
+}
 
 
 @dataclass(frozen=True)
@@ -101,7 +110,18 @@ def write_html(source: str, ir: DocumentIR, title: str, language: str) -> Writte
             alt = _new_alt(element)
             if alt is None:
                 continue
-            if edits.set_attribute(node, "alt", alt):
+            if node.tag in {"embed", "object"}:
+                # An embedded PDF or picture is named for screen readers, or hidden from them
+                # when it is decoration
+                if not alt:
+                    written = edits.set_attribute(node, "aria-hidden", "true")
+                else:
+                    written = edits.set_attribute(node, "aria-label", alt)
+                    if node.attrs.get("role", "") != "img":
+                        written = edits.set_attribute(node, "role", "img") and written
+            else:
+                written = edits.set_attribute(node, "alt", alt)
+            if written:
                 operations.append(_operation(element, "set_alt_text", {"alt": alt}))
             else:
                 issues.append(_not_written(element))
@@ -137,7 +157,7 @@ def _set_heading(edits: _Edits, element: Element, node: Node, level: int) -> boo
     # A heading at the wrong level, or a line shown as a heading, is given its level for
     # screen readers; how it looks does not change
     if element.semantic_type == "heading":
-        current = int(element.attrs.get("level", 1))
+        current = int(element.attrs.get("source_level", element.attrs.get("level", 1)))
         if current == level:
             return False
         return edits.set_attribute(node, "aria-level", str(level))
@@ -218,9 +238,20 @@ def _page_fixes(
         if edits.set_attribute(page.nodes[int(main_role)], "role", "main"):
             operations.append(_page_operation(ir, "mark_main_content", {}))
     body = page.first("body")
-    if ir.metadata.get("main_wrap") and body is not None and body.start >= 0:
-        closing = body.end if body.end is not None else _document_end(page)
-        edits.insert(body.start_end, "<main>")
+    if ir.metadata.get("main_wrap"):
+        if body is not None and body.start >= 0:
+            opening = body.start_end
+            closing = body.end if body.end is not None else _document_end(page)
+        else:
+            head = page.first("head")
+            if head is not None and head.end_end is not None:
+                opening = head.end_end
+            elif html_node is not None and html_node.start >= 0:
+                opening = html_node.start_end
+            else:
+                opening = top
+            closing = _document_end(page)
+        edits.insert(opening, "<main>")
         edits.insert(closing, "</main>")
         operations.append(_page_operation(ir, "wrap_main_content", {}))
     viewport = ir.metadata.get("viewport_fix")
@@ -299,7 +330,7 @@ def verify_html(
 def _shape(text: str) -> list[tuple]:
     if not text.strip():
         return []
-    root = lxml_html.document_fromstring(text)
+    root = parse_page(text)
     found: list[tuple] = []
     for element in root.iter():
         tag = element.tag if isinstance(element.tag, str) else "#comment"
@@ -314,7 +345,10 @@ def _shape(text: str) -> list[tuple]:
             and not (tag == "meta" and name == "content" and element.get("name") == "viewport")
         }
         if tag in {"html", "head", "body"}:
-            found.append((tag, tuple(sorted(attributes.items())), "", ""))
+            # Whether the parser builds these when the page leaves them out varies, so only
+            # what the page wrote on them is compared
+            if attributes:
+                found.append((tag, tuple(sorted(attributes.items())), "", ""))
             continue
         content = element.text if tag != "#comment" else etree.tostring(element, encoding=str)
         found.append(
@@ -325,8 +359,7 @@ def _shape(text: str) -> list[tuple]:
                 " ".join((element.tail or "").split()),
             )
         )
-    # The implied head an added title makes is not a change
-    return [item for item in found if item[0] != "head"]
+    return found
 
 
 def _attribute_value(value: str) -> str:

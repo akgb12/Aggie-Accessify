@@ -107,11 +107,16 @@ def test_faint_text_is_made_readable_where_its_colour_is_written() -> None:
     (fix,) = json.loads(ir.metadata["colour_fixes"])
     assert fix["old"] == "#bbbbbb"
     assert fix["ratio_after"] >= 4.5
-    # Text in the browser's own colour on a dark background is reported, not guessed at
-    dark = parse_html(
-        "<style>body { background: #222 }</style><body><p>Hello there</p>", "d.html", set()
+    # Text left in the browser's own colours on a dark background gets a readable colour where
+    # the background is set, and a link gets its own
+    dark = (
+        "<style>body { background: #222 }</style><body><p>Hello there</p><a href=x>Notes</a></body>"
     )
-    assert [issue.code for issue in dark.issues if issue.code == "low_contrast"] == ["low_contrast"]
+    ir = parse_html(dark, "d.html", set())
+    body, link = json.loads(ir.metadata["colour_fixes"])
+    assert body["new"].startswith(' style="color: #') and link["new"].startswith(' style="color: #')
+    written = write_html(dark, ir, "", "en").text
+    assert check_html(written) and "low_contrast" not in [issue.code for issue in ir.issues]
 
 
 def test_fixes_are_written_into_their_tags_and_nothing_else() -> None:
@@ -154,6 +159,34 @@ def test_headings_keep_their_look_and_get_the_right_level() -> None:
     written = write_html(source, ir, "", "")
     assert '<h4 aria-level="2">Week one</h4>' in written.text
     assert check_html(written.text)["heading_order"]
+
+
+def test_a_page_s_only_top_heading_heads_it() -> None:
+    # make4ht and Canvas start a page at <h2>; with no other heading at that level it heads the page
+    source = "<h2>Homework 3</h2><p>Due Friday.</p><h3>Problem 1</h3><h3>Problem 2</h3>"
+    written = write_html(source, parse_html(source, "h.html", set()), "", "").text
+    assert '<h2 aria-level="1">Homework 3</h2>' in written
+    assert '<h3 aria-level="2">Problem 1</h3>' in written
+    # Two headings at the top level are sections, so neither heads the page
+    sections = "<h2>Part A</h2><p>a</p><h2>Part B</h2>"
+    assert (
+        "aria-level" not in write_html(sections, parse_html(sections, "s.html", set()), "", "").text
+    )
+
+
+def test_a_pdf_figure_pandoc_embeds_is_described_and_named() -> None:
+    source = '<p>Text.</p><embed role="img" src="data:application/pdf;base64,JVBERi0=" />'
+    ir = parse_html(source, "p.html", set())
+    (figure,) = [e for e in ir.elements.values() if e.semantic_type == "figure"]
+    assert figure.attrs["kind"] == "application/pdf"
+    assert figure.accessibility.status == "needs_description"
+    figure.accessibility.alt_text = "A decision tree."
+    figure.accessibility.status = "model_generated"
+    written = write_html(source, ir, "", "").text
+    assert (
+        '<embed role="img" src="data:application/pdf;base64,JVBERi0="'
+        ' aria-label="A decision tree." />' in written
+    )
 
 
 def test_tables_say_whether_they_hold_data() -> None:
@@ -228,3 +261,15 @@ def test_a_page_run_returns_the_fixed_page(tmp_path: Path) -> None:
     assert done.stats.fidelity.value == 100.0
     # The upload itself is left as it was
     assert (source / "course.html").read_bytes().decode("utf-8") == PAGE
+
+
+def test_an_xhtml_page_that_names_its_encoding_is_read() -> None:
+    source = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml">'
+        "<head><title>Hours</title></head><body><h1>Hours</h1>"
+        "<p>Monday<br />Friday</p></body></html>"
+    )
+    ir = parse_html(source, "x.html", set())
+    written = write_html(source, ir, "", "en")
+    assert verify_html(source, written.text, [], wrapped=True) == []
+    assert check_html(written.text)["language"]
