@@ -25,8 +25,8 @@ export default function AccountMenu() {
   return (
     <>
       <DropdownMenu>
+        {/* The name starts with the words shown, so it can be said aloud to open it */}
         <DropdownMenuTrigger
-          aria-label={`Account menu for ${fullName(user)}`}
           className="flex h-9 items-center gap-2 rounded-md pl-1 pr-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 data-[state=open]:bg-slate-100"
         >
           <span
@@ -36,6 +36,9 @@ export default function AccountMenu() {
             {initials(user)}
           </span>
           <span className="hidden max-w-40 truncate sm:block">{user.first_name}</span>
+          <span className="sr-only">
+            <span className="sm:hidden">{user.first_name}</span>, account menu for {fullName(user)}
+          </span>
           <ChevronDown aria-hidden className="h-4 w-4 text-slate-500" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="w-64">
