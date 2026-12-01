@@ -491,6 +491,18 @@ def test_targets_include_powerpoint_decks_but_not_office_lock_files(client: Clie
     assert result.json() == {"candidates": ["talk.pptx"]}
 
 
+@pytest.mark.django_db
+def test_targets_include_web_pages_but_not_ones_from_software(client: Client) -> None:
+    project = _create_project(client)
+    _upload(
+        client,
+        project["id"],
+        {"week1.html": b"<p>Notes</p>", "README.md": b"# About", "talk.pptx": _deck_bytes()},
+    )
+    result = client.get(f"/api/projects/{project['id']}/targets")
+    assert result.json() == {"candidates": ["talk.pptx", "week1.html"]}
+
+
 @pytest.mark.django_db(transaction=True)
 def test_powerpoint_run_returns_an_updated_deck(client: Client) -> None:
     # Upload a deck, translate it with the fake model, then review and download the result

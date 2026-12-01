@@ -6,9 +6,11 @@ from django.core.files.storage import default_storage
 from a11y_pipeline.adapters import adapter_name_for, get_adapter
 from a11y_pipeline.bundle.bundle import Bundle
 from a11y_pipeline.bundle.mainfile import (
+    HTML_SUFFIXES,
     MARKDOWN_SUFFIXES,
     OFFICE_SUFFIXES,
     TEXT_SUFFIXES,
+    is_html_path,
     is_notes_path,
     list_beamer_main_files,
     list_main_files,
@@ -33,7 +35,7 @@ DOWNLOADABLE_ARTIFACTS = {
     "output/updated.docx",
     "output/updated.pdf",
     *(f"output/updated{suffix}" for suffix in MARKDOWN_SUFFIXES),
-    "output/updated.html",
+    *(f"output/updated{suffix}" for suffix in HTML_SUFFIXES),
     "output/changes.diff",
     "output/changes.txt",
     "report.html",
@@ -84,15 +86,18 @@ def project_preflight(project: Project, main_file: str | None = None) -> dict[st
 def _main_file_problem(root: Path, candidates: list[str]) -> dict[str, str] | None:
     # Explain why no single main file (Beamer source, deck, Word document or PDF) can be
     # chosen yet
-    suffixes = (".tex", ".pdf", *OFFICE_SUFFIXES, *MARKDOWN_SUFFIXES, *TEXT_SUFFIXES)
+    suffixes = (
+        ".tex", ".pdf", *OFFICE_SUFFIXES, *MARKDOWN_SUFFIXES, *TEXT_SUFFIXES, *HTML_SUFFIXES,
+    )  # fmt: skip
     found = (any(root.rglob(f"*{suffix}")) for suffix in suffixes)
     if not any(found):
         return {
             "code": "no_tex_files",
             "message": (
                 "No course materials were found. Upload a PDF, a PowerPoint (.pptx) deck, a "
-                "Word (.docx) document, notes in Markdown (.md) or plain text (.txt), or the "
-                "Beamer (.tex) source of your slides (a .zip of the project works best)."
+                "Word (.docx) document, a web page (.html), notes in Markdown (.md) or plain "
+                "text (.txt), or the Beamer (.tex) source of your slides (a .zip of the project "
+                "works best)."
             ),
         }
     if not candidates:
@@ -128,8 +133,8 @@ def _blocked_preflight(problem: dict[str, str], candidates: list[str]) -> dict[s
 
 
 def project_targets(project: Project) -> list[str]:
-    # List what can be made accessible: Beamer sources (read to check), PowerPoint decks and
-    # Word documents (by name), and PDFs when no LaTeX source came with them
+    # List what can be made accessible: Beamer sources (read to check), PowerPoint decks, Word
+    # documents and web pages (by name), and PDFs when no LaTeX source came with them
     with scratch_dir("targets") as scratch:
         materialize_project(project, scratch / "bundle", only_suffixes=(".tex",))
         beamer = list_beamer_main_files(scratch / "bundle")
@@ -142,7 +147,8 @@ def project_targets(project: Project) -> list[str]:
     decks = [path for path in paths if path.lower().endswith(OFFICE_SUFFIXES)]
     has_tex = any(path.lower().endswith(".tex") for path in paths)
     pdfs = [] if has_tex else [path for path in paths if path.lower().endswith(".pdf")]
-    found = [*beamer, *decks, *pdfs]
+    pages = [path for path in paths if is_html_path(path)]
+    found = [*beamer, *decks, *pdfs, *pages]
     # Notes are the material only when nothing else is; beside it, a README describes it
     notes = [path for path in paths if is_notes_path(path)]
     return sorted(found or notes)
