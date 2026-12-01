@@ -326,3 +326,49 @@ def test_a_list_that_only_indents_another_is_no_list_of_its_own() -> None:
     source = "<ul>\n<ul><li>a</li><li>b</li></ul>\n</ul>"
     written = write_html(source, parse_html(source, "l.html", set()), "", "").text
     assert '<ul role="presentation">' in written
+
+
+def test_a_figure_in_a_document_is_described_as_part_of_a_document() -> None:
+    from a11y_pipeline.capabilities.base import FigureDescriptionInput, FigureJudgeInput
+    from a11y_pipeline.capabilities.figure_description import FigureDescriptionCapability
+    from a11y_pipeline.capabilities.figure_judge import FigureJudgeCapability
+    from a11y_pipeline.capabilities.quote_check import QuoteCheckCapability
+
+    figure = FigureDescriptionInput(
+        element_id="slide_01/figure_01",
+        subtype="image",
+        image_png=b"x",
+        source_code=None,
+        visible_labels=[],
+        slide_title="Grading",
+        nearby_text=[],
+        other_titles=["Schedule"],
+    )
+    client = FakeModelClient({})
+    slide = FigureDescriptionCapability(client).build_request(figure)
+    document = FigureDescriptionCapability(client).build_request(
+        figure.model_copy(update={"material": "document"})
+    )
+    # A slide deck's request is exactly what it was; a document's speaks of its sections
+    assert slide.prompt_version == "figure_description_v6"
+    assert '"slide_title": "Grading"' in slide.messages[0].text
+    assert document.prompt_version == "figure_description_v7"
+    assert '"section_title": "Grading"' in document.messages[0].text
+    assert "course document" in document.system and "lecture slide" not in document.system
+    judge = FigureJudgeCapability(client).build_request(
+        FigureJudgeInput(element_id="a", image_png=b"x", alt_text="A chart.", material="document")
+    )
+    assert judge.prompt_version == "figure_judge_v2"
+    quote = QuoteCheckCapability(client).build_request("a", b"x", ["Week"], "document")
+    assert quote.prompt_version == "quote_check_v2"
+
+
+def test_a_page_run_describes_its_pictures_as_parts_of_a_document(tmp_path: Path) -> None:
+    source = tmp_path / "in"
+    source.mkdir()
+    (source / "course.html").write_text(PAGE, encoding="utf-8")
+    client = FakeModelClient({}, default_generator=_good_fake_response)
+    done = run_to_folder(
+        source, client, Settings(model_provider="fake"), effort="low", output_root=tmp_path / "out"
+    )
+    assert {i.material for i in done.state.figure_inputs.values()} == {"document"}

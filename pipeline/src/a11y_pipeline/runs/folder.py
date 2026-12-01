@@ -16,9 +16,12 @@ from a11y_pipeline.adapters import get_adapter
 from a11y_pipeline.adapters.pdf.fonts import add_unicode_maps
 from a11y_pipeline.analysis.layout_review import agreement_statistics
 from a11y_pipeline.capabilities.document_outline import OUTLINE_PROMPT_VERSION
-from a11y_pipeline.capabilities.figure_description import PROMPT_VERSION
+from a11y_pipeline.capabilities.figure_description import DOCUMENT_PROMPT_VERSION, PROMPT_VERSION
 from a11y_pipeline.capabilities.layout_review import REVIEW_PROMPT_VERSION
-from a11y_pipeline.capabilities.quote_check import QUOTE_PROMPT_VERSION
+from a11y_pipeline.capabilities.quote_check import (
+    QUOTE_DOCUMENT_PROMPT_VERSION,
+    QUOTE_PROMPT_VERSION,
+)
 from a11y_pipeline.capabilities.slide_title import TITLE_PROMPT_VERSION
 from a11y_pipeline.capabilities.text_inventory import INVENTORY_PROMPT_VERSION
 from a11y_pipeline.config import Settings
@@ -328,9 +331,11 @@ def _materialize_office_run(folder: RunFolder, state: RunState, input_path: Path
         input_path,
         [
             PROMPT_VERSION,
+            DOCUMENT_PROMPT_VERSION,
             TITLE_PROMPT_VERSION,
             INVENTORY_PROMPT_VERSION,
             QUOTE_PROMPT_VERSION,
+            QUOTE_DOCUMENT_PROMPT_VERSION,
             OUTLINE_PROMPT_VERSION,
             REVIEW_PROMPT_VERSION,
         ],
