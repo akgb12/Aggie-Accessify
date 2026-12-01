@@ -1,3 +1,5 @@
+import re
+
 from lxml import html as lxml_html
 
 # The checks accessibility checkers such as Ally and axe make on a web page, on the page a
@@ -13,8 +15,18 @@ LABELLED_INPUTS = {
 }  # fmt: skip
 
 
+# An XHTML page may start by naming its encoding, which text already decoded no longer has
+XML_DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>", re.IGNORECASE)
+
+
+def parse_page(page: str):
+    # The page as a browser builds it
+    text = XML_DECLARATION.sub("", page, count=1)
+    return lxml_html.document_fromstring(text if text.strip() else "<html></html>")
+
+
 def check_html(page: str) -> dict[str, bool]:
-    root = lxml_html.document_fromstring(page)
+    root = parse_page(page)
     checks: dict[str, bool] = {
         "language": bool((root.get("lang") or "").strip()),
         "title": bool(" ".join(root.findtext(".//title") or "").strip()),
