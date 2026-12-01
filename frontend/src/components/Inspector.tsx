@@ -2,7 +2,7 @@ import { MousePointerClick } from 'lucide-react'
 import { absoluteUrl } from '../api'
 import { elementLabel, formatCost } from '../format'
 import { describeIssue, severityWord } from '../issues'
-import { statusColor, statusLabel } from '../status'
+import { statusLabel, themedStatusColor } from '../status'
 import type { ReviewElement } from '../types'
 import StatusSwatch from './StatusSwatch'
 import { Badge } from './ui'
@@ -94,7 +94,7 @@ export default function Inspector({
       <div>
         <h2 className="break-words text-base font-semibold leading-snug text-slate-900">{label.title}</h2>
         <p className="mt-0.5 text-sm text-slate-500">{label.subtitle}</p>
-        <p className="mt-2 flex items-center gap-2 text-sm font-medium" style={{ color: statusColor(element.status) }}>
+        <p className="mt-2 flex items-center gap-2 text-sm font-medium" style={{ color: themedStatusColor(element.status) }}>
           <StatusSwatch status={element.status} size={18} />
           {statusLabel(element.status, element.type)}
         </p>
