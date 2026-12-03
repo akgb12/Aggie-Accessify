@@ -40,8 +40,8 @@ docker run --rm --network accessify-test -v "$PWD/infra/ci:/ci:ro" accessify-tes
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to any branch, and on pull requests from forks.
-It checks:
+`.github/workflows/ci.yml` runs on every push to any branch; a pull request shows the results
+for its branch. It checks:
 
 - **Python lint:** Ruff lint and format.
 - **Frontend:** oxlint, Vitest and a production build.

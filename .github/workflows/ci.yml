@@ -1,11 +1,12 @@
-# Checks every push, and pull requests from forks, so main only takes code that passes.
-# The release workflow runs it again on the exact commit it is about to deploy.
+# Checks every push to any branch, so a pull request shows its branch's results and main only
+# takes code that passes. The release workflow runs it again on the exact commit it deploys.
+# There is no pull_request trigger: it would add a skipped copy of each check, and GitHub
+# counts a skipped check as passing a required one.
 name: CI
 
 on:
   push:
     branches: ["**"]
-  pull_request:
   workflow_call:
     inputs:
       ref:
@@ -19,7 +20,7 @@ permissions:
 concurrency:
   # A newer push to the same branch replaces a check still running; a release's check is never cut short
   group: ci-${{ github.event_name }}-${{ inputs.ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   UV_VERSION: "0.12.23"
@@ -28,8 +29,6 @@ env:
 jobs:
   python-lint:
     name: Python lint
-    # A pull request from this repository was already checked on push; forks are checked here
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -47,7 +46,6 @@ jobs:
 
   frontend:
     name: Frontend lint, tests and build
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -72,7 +70,6 @@ jobs:
 
   python-tests:
     name: Pipeline and backend tests
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
