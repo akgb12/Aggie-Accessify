@@ -1,0 +1,19 @@
+// The frontend on Cloudflare: the built app as static files, and worker/index.ts in front of
+// /api, passing it to the backend server. Deployed by .github/workflows/deploy.yml.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aggie-accessify",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-29",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // Any other path is one of the app's pages, so it gets index.html
+    "not_found_handling": "single-page-application",
+    // Only the API runs the worker; the app's files are served straight from the edge
+    "run_worker_first": ["/api/*", "/api"]
+  },
+  "vars": {
+    "BACKEND_ORIGIN": "https://aggie-accessify.northcentralus.cloudapp.azure.com"
+  }
+}
