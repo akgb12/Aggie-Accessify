@@ -1,15 +1,18 @@
 import { Upload } from 'lucide-react'
 import { useState } from 'react'
+import type { UploadProgress } from '../uploads'
 import { buttonClasses, cx } from './classes'
 import { Spinner } from './ui'
 
 export default function Dropzone({
   onFiles,
   busy,
+  progress = null,
   compact = false,
 }: {
   onFiles: (files: File[]) => void
   busy: boolean
+  progress?: UploadProgress | null
   compact?: boolean
 }) {
   const [dragging, setDragging] = useState(false)
@@ -40,8 +43,23 @@ export default function Dropzone({
         {busy ? <Spinner className="h-5 w-5" /> : <Upload className="h-5 w-5" />}
       </span>
       <p className="text-base font-semibold text-slate-900" aria-live="polite">
-        {busy ? 'Uploading your files' : 'Drag your course files here'}
+        {busy ? uploadingLabel(progress) : 'Drag your course files here'}
       </p>
+      {busy && progress && progress.total > 1 && (
+        <div
+          role="progressbar"
+          aria-label="Files uploaded"
+          aria-valuemin={0}
+          aria-valuemax={progress.total}
+          aria-valuenow={progress.done}
+          className="mt-3 h-1.5 w-56 overflow-hidden rounded-full bg-slate-200"
+        >
+          <div
+            className="h-full bg-primary transition-[width] duration-300"
+            style={{ width: `${(progress.done / progress.total) * 100}%` }}
+          />
+        </div>
+      )}
       <p className="mt-1 text-sm text-slate-600">PDFs, PowerPoint decks (.pptx), Word documents (.docx), web pages (.html), notes (.md or .txt), or a .zip of a LaTeX Beamer project</p>
       <label
         className={cx(
@@ -65,4 +83,9 @@ export default function Dropzone({
       </label>
     </div>
   )
+}
+
+function uploadingLabel(progress: UploadProgress | null): string {
+  if (!progress || progress.total < 2) return 'Uploading your files'
+  return `Uploading your files: ${progress.done} of ${progress.total} done`
 }
