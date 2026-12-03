@@ -1,6 +1,6 @@
 # Puts a release live. Publishing a GitHub release whose tag is on main deploys that tag:
 # CI runs again on it, the images are built and pushed, the server updates (database changes
-# included), then the frontend. To roll back, run this workflow by hand with an older tag.
+# included), then the frontend Worker on Cloudflare. To roll back, run this workflow by hand with an older tag.
 # Until the repository variable DEPLOY_ENABLED is "true", it checks the release and stops there.
 name: Deploy
 
@@ -185,19 +185,14 @@ jobs:
         run: |
           npm ci
           npm run build
-      # Uploads the built app and the /api pass-through in frontend/functions
-      - name: Publish to Cloudflare Pages
+      # Uploads the built app and worker/index.ts, as frontend/wrangler.jsonc describes them
+      - name: Publish to Cloudflare
         working-directory: frontend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-          SHA: ${{ needs.release.outputs.sha }}
           TAG: ${{ needs.release.outputs.tag }}
-        run: >-
-          npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist
-          --project-name "$PROJECT" --branch main
-          --commit-hash "$SHA" --commit-message "Release $TAG"
+        run: npx --yes "wrangler@${WRANGLER_VERSION}" deploy --message "Release $TAG"
       - name: The live site answers
         env:
           SITE_URL: ${{ vars.SITE_URL }}

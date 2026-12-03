@@ -4,7 +4,7 @@
 
 | Part | Where | Built from |
 |---|---|---|
-| Frontend | Cloudflare Pages, with `frontend/functions/api` passing `/api` to the server | `frontend/` |
+| Frontend | A Cloudflare Worker: the built app as static files, and `frontend/worker` passing `/api` to the server | `frontend/`, `frontend/wrangler.jsonc` |
 | Web entrance (HTTPS) | Caddy on the server | `Dockerfile` target `web` |
 | API | Django and gunicorn on the server | `Dockerfile` target `app` |
 | Task worker | `db_worker` on the server, same image as the API | `Dockerfile` target `app` |
@@ -68,7 +68,7 @@ It always uses the fake model and never reads a secret.
         minutes' grace;
       - checks `/api/health`. If that check fails, the previous release goes back up and the
         deploy fails.
-   5. It publishes the frontend to Cloudflare Pages.
+   5. It publishes the frontend Worker to Cloudflare.
    6. It checks that `<site>/api/health` answers through Cloudflare.
 
 **Rolling back:** open **Actions**, then **Deploy**, then **Run workflow**, and enter an older
@@ -91,15 +91,14 @@ CI) and the summary says that deployment isn't configured yet. Nothing is deploy
 
 | Kind | Name | Where | What |
 |---|---|---|---|
-| Variable | `DEPLOY_ENABLED` | Repository | `true` once the server and Pages exist |
+| Variable | `DEPLOY_ENABLED` | Repository | `true` once the server and the Cloudflare Worker exist |
 | Variable | `SERVER_HOST` | `production` | The server's DNS name |
 | Variable | `SERVER_USER` | `production` | The deploy user on the server (in the `docker` group) |
 | Variable | `SERVER_APP_DIR` | `production` | Optional; the checkout on the server, default `/opt/accessify` |
-| Variable | `SITE_URL` | `production` | The Cloudflare Pages address people open |
-| Variable | `CLOUDFLARE_PAGES_PROJECT` | `production` | The Pages project name |
+| Variable | `SITE_URL` | `production` | The Worker's address, the one people open |
 | Secret | `SERVER_SSH_KEY` | `production` | Private key of a key pair used only for deploys |
 | Secret | `SERVER_SSH_KNOWN_HOSTS` | `production` | The server's host key line (`ssh-keyscan <host>`) |
-| Secret | `CLOUDFLARE_API_TOKEN` | `production` | A token allowed only to edit Cloudflare Pages |
+| Secret | `CLOUDFLARE_API_TOKEN` | `production` | A token allowed only to edit Workers (the "Edit Cloudflare Workers" template, no zones) |
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | `production` | The Cloudflare account id |
 
 The model's API key and the database address never go to GitHub. They live only in
@@ -112,7 +111,7 @@ The model's API key and the database address never go to GitHub. They live only 
 - This repository cloned at `/opt/accessify`, owned by the deploy user.
 - `production.env` in that folder, made from `production.env.example`, with `chmod 600`.
 - Ports 80 and 443 open, so that Caddy can get its certificate and serve HTTPS.
-- In the Pages project, the variable `BACKEND_ORIGIN` set to `https://<server DNS name>`.
+- `BACKEND_ORIGIN` in `frontend/wrangler.jsonc` set to `https://<server DNS name>`.
 
 `.deploy/current` and `.deploy/previous` on the server name the live release and the one
 before it.
