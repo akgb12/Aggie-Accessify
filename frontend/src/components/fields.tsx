@@ -4,7 +4,7 @@ import type { InputHTMLAttributes, ReactNode } from 'react'
 import { cx } from './classes'
 
 const INPUT =
-  'block h-10 w-full rounded-md border bg-white px-3 text-base text-slate-900 transition-colors placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-brand-800 disabled:bg-slate-50 disabled:text-slate-500 sm:text-sm'
+  'block h-10 w-full rounded-md border bg-background px-3 text-base text-slate-900 transition-colors placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-link disabled:bg-slate-50 disabled:text-slate-500 sm:text-sm'
 
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string

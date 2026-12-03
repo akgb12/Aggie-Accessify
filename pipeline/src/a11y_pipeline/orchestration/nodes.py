@@ -1,6 +1,13 @@
 import hashlib
 
 from a11y_pipeline.adapters import adapter_name_for, get_adapter
+from a11y_pipeline.adapters.pdf import formula_inputs
+from a11y_pipeline.analysis.layout_review import (
+    pages_to_review,
+    relevel_headings,
+    resolve,
+    review_input,
+)
 from a11y_pipeline.analysis.needs import Task, analyze_needs
 from a11y_pipeline.budget import BudgetExceeded
 from a11y_pipeline.bundle.bundle import Bundle
@@ -13,6 +20,7 @@ from a11y_pipeline.capabilities.base import (
 )
 from a11y_pipeline.capabilities.feedback import repair_problems
 from a11y_pipeline.capabilities.figure_judge import FigureJudgeCapability
+from a11y_pipeline.capabilities.layout_review import LayoutReviewCapability
 from a11y_pipeline.capabilities.quote_check import QuoteCheckCapability
 from a11y_pipeline.capabilities.text_inventory import TextInventoryCapability
 from a11y_pipeline.evaluation.concepts import delivered_description
@@ -28,6 +36,7 @@ from a11y_pipeline.orchestration.effort import (
 from a11y_pipeline.orchestration.selection import accepts_candidate, select_best_candidate
 from a11y_pipeline.orchestration.state import RunState
 from a11y_pipeline.orchestration.stopping import StopContext, decide_stop
+from a11y_pipeline.render.crop import crop_pdf_bbox
 from a11y_pipeline.routing.router import route
 from a11y_pipeline.runs.known_descriptions import (
     EARLIER_DESCRIPTION,
@@ -117,6 +126,81 @@ def _with_earlier_quotes(
                 update={"rendered_text": [*capability_input.rendered_text, *quotes]}
             )
     return updated
+
+
+def review_layout_node(state: RunState) -> dict[str, object]:
+    # A vision model checks the structure the layout rules read, page by page, before any
+    # figure is described, so its calls on decoration and on figures that are one are made
+    # before anything is spent describing them
+    if state.adapter_name != "pdf" or state.model_client is None:
+        return {}
+    if state.base_ir is None or state.original_pdf is None:
+        return {}
+    pages = pages_to_review(state.base_ir, state.effort)
+    if not pages:
+        return {}
+    document = state.base_ir.model_copy(deep=True)
+    capability = LayoutReviewCapability(
+        state.model_client,
+        model=state.config.generator_model,
+        max_tokens=state.config.model_max_output_tokens,
+    )
+    issues = list(state.issues)
+    work = state.telemetry_path.parent / "work" / "review"
+    budget_exhausted = state.budget_exhausted
+    for page in pages:
+        container = next(c for c in document.containers if c.id == page.id)
+        try:
+            output = capability.review(review_input(document, container, state.original_pdf, work))
+        except BudgetExceeded:
+            budget_exhausted = True
+            break
+        if output is None:
+            container.attrs["layout_review"] = {"decisions": [], "failed": True}
+            continue
+        _, found = resolve(document, container, output)
+        issues.extend(found)
+    relevel_headings(document)
+    budget_spent = state.budget_spent
+    if state.budget_controller is not None:
+        budget_spent = state.budget_controller.spent_usd
+    return {
+        "base_ir": document,
+        "issues": issues,
+        "budget_exhausted": budget_exhausted,
+        "budget_spent": budget_spent,
+        "figure_inputs": _inputs_after_review(state, document),
+    }
+
+
+def _inputs_after_review(
+    state: RunState, document: DocumentIR
+) -> dict[str, FigureDescriptionInput]:
+    # A figure the review joined from several is shown to the model as one picture
+    inputs = {
+        element_id: capability_input
+        for element_id, capability_input in state.figure_inputs.items()
+        if element_id in document.elements
+    }
+    # An equation the review found among what the rules read as a drawing or text is read
+    # aloud like the others
+    crops = state.telemetry_path.parent / "crops"
+    inputs.update(formula_inputs(document, state.original_pdf, crops, skip=set(inputs)))
+    for element in document.elements.values():
+        joined = element.attrs.get("joined_ids")
+        if not joined or element.id not in inputs or element.render.bbox is None:
+            continue
+        crop = state.telemetry_path.parent / "crops" / f"{element.id.replace('/', '_')}_joined.png"
+        crop_pdf_bbox(state.original_pdf, element.render.pages[0], element.render.bbox, crop)
+        labels = [str(label) for label in element.attrs.get("labels", [])]
+        inputs[element.id] = inputs[element.id].model_copy(
+            update={
+                "image_png": crop.read_bytes(),
+                "visible_labels": labels if element.subtype == "diagram" else [],
+                "rendered_text": [*inputs[element.id].rendered_text, *labels],
+            }
+        )
+    return inputs
 
 
 def build_c0_node(state: RunState) -> dict[str, object]:
@@ -213,6 +297,8 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
     budget_exhausted = state.budget_exhausted
     figure_inputs = dict(state.figure_inputs)
     base_ir = state.base_ir
+    # A formula repeated on later pages, as each step of a slide redraws it, is read once
+    formulas_read: dict[str, CapabilityResult] = {}
     for routed in state.routed_tasks:
         element_id = routed.task.element_id
         if state.current_round == 0 and element_id == state.seed_weak_element_id:
@@ -250,6 +336,13 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
                 )
                 figure_inputs[element_id] = capability_input
                 base_ir = _text_now_checkable(base_ir, element_id)
+        formula_key = None
+        if routed.task.capability == "formula_description":
+            formula_key = _formula_key(capability_input)
+            earlier = formulas_read.get(formula_key)
+            if earlier is not None:
+                results.append(_reused_result(earlier, element_id))
+                continue
         capability = routed.capability(
             state.model_client,
             model=state.config.generator_model,
@@ -265,6 +358,8 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
             budget_exhausted = True
             break
         results.append(_append_history_patch(state, result, element_id))
+        if formula_key is not None:
+            formulas_read[formula_key] = result
         if routed.task.capability == "figure_description":
             try:
                 confirmed = _confirm_quotes(state, base_ir, capability_input, result)
@@ -286,6 +381,24 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
         "figure_inputs": figure_inputs,
         "base_ir": base_ir,
     }
+
+
+def _formula_key(capability_input: FigureDescriptionInput) -> str:
+    digest = hashlib.sha256(capability_input.image_png)
+    digest.update("\0".join(capability_input.rendered_text).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _reused_result(result: CapabilityResult, element_id: str) -> CapabilityResult:
+    # The same reading for an identical formula, at no further cost
+    return CapabilityResult(
+        patches=[
+            patch.model_copy(update={"element_id": element_id})
+            for patch in result.patches
+            if patch.path != "history"
+        ],
+        history=None,
+    )
 
 
 def _transcribe_picture(
@@ -435,9 +548,10 @@ def _keep_better_descriptions(
 
 
 def _floors(state: RunState) -> tuple[float, float]:
-    # The A floor depends on the source format; F is shared. Word documents use the Office
-    # floor, which like PowerPoint's is still provisional
-    office = state.adapter_name in {"pptx", "docx"}
+    # The A floor depends on the source format; F is shared. Word, PDF, Markdown and plain text
+    # use the Office floor, which like PowerPoint's is still provisional: their figures have no
+    # source to check a description against, so a described figure can score lower than LaTeX's
+    office = state.adapter_name in {"pptx", "docx", "pdf", "markdown", "text"}
     floor_a = state.config.floor_a_pptx if office else state.config.floor_a
     return floor_a, state.config.floor_f
 

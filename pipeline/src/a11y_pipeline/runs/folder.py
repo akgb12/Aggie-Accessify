@@ -10,9 +10,14 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pikepdf
+
 from a11y_pipeline.adapters import get_adapter
+from a11y_pipeline.adapters.pdf.fonts import add_unicode_maps
+from a11y_pipeline.analysis.layout_review import agreement_statistics
 from a11y_pipeline.capabilities.document_outline import OUTLINE_PROMPT_VERSION
 from a11y_pipeline.capabilities.figure_description import PROMPT_VERSION
+from a11y_pipeline.capabilities.layout_review import REVIEW_PROMPT_VERSION
 from a11y_pipeline.capabilities.quote_check import QUOTE_PROMPT_VERSION
 from a11y_pipeline.capabilities.slide_title import TITLE_PROMPT_VERSION
 from a11y_pipeline.capabilities.text_inventory import INVENTORY_PROMPT_VERSION
@@ -37,7 +42,8 @@ from a11y_pipeline.synthesis.tagger import tag_pdf
 RUN_ID_PATTERN = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}$")
 
 # Formats returned as the updated file itself plus a tagged PDF made from it
-OFFICE_ADAPTERS = {"pptx", "docx"}
+# Formats whose run returns the updated file itself, with its pages rendered from the original
+OFFICE_ADAPTERS = {"pptx", "docx", "pdf", "markdown", "text"}
 
 
 @dataclass(frozen=True)
@@ -298,13 +304,20 @@ def _materialize_office_run(folder: RunFolder, state: RunState, input_path: Path
     combined_issues = _combined_issues(state, selected, [*written.issues, *pdf_issues])
     state.issues = combined_issues
     state.final_ir.issues = combined_issues
+    pdf_checks = None
+    text_similarity = 100.0 if written.pixel_check.identical else 0.0
+    if state.adapter_name == "pdf" and state.original_pdf is not None:
+        # A PDF's update is itself a tagged PDF, so it is checked as one
+        pdf_checks = check_pdf(updated, None)
+        text_similarity = _pdf_text_similarity(_mapped_copy(state.original_pdf), updated)
     stats = build_report_stats(
         state.final_ir,
         selected,
         folder.telemetry_path,
         state.stop_reason or "unknown",
+        pdf_checks=pdf_checks,
         pixel_check=written.pixel_check,
-        text_similarity=100.0 if written.pixel_check.identical else 0.0,
+        text_similarity=text_similarity,
         issues=combined_issues,
     )
     write_run_snapshots(folder, state)
@@ -319,10 +332,14 @@ def _materialize_office_run(folder: RunFolder, state: RunState, input_path: Path
             INVENTORY_PROMPT_VERSION,
             QUOTE_PROMPT_VERSION,
             OUTLINE_PROMPT_VERSION,
+            REVIEW_PROMPT_VERSION,
         ],
         pages,
     )
     manifest["outputs"] = outputs
+    if state.adapter_name == "pdf":
+        # How often the layout rules and the vision review agreed, for this run
+        manifest["layout_review"] = agreement_statistics(state.final_ir)
     manifest["outputs_version"] = OUTPUTS_VERSION
     write_manifest(folder.manifest_path, manifest)
     return CompletedRun(folder=folder, state=state, stats=stats)
@@ -411,6 +428,16 @@ def _write_operations(
         encoding="utf-8",
     )
     return path
+
+
+def _mapped_copy(original_pdf: Path) -> Path:
+    # The original with the same font maps the update adds, so text a map now reads correctly
+    # (a summation sign rather than an "X") is not counted as changed
+    mapped = original_pdf.with_name(f"{original_pdf.stem}_mapped.pdf")
+    with pikepdf.open(original_pdf) as pdf:
+        add_unicode_maps(pdf)
+        pdf.save(mapped)
+    return mapped
 
 
 def _pdf_text_similarity(original_pdf: Path, tagged_pdf: Path) -> float:

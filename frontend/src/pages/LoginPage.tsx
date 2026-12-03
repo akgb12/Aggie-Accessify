@@ -4,7 +4,7 @@ import { MIN_PASSWORD_LENGTH, passwordProblem, usernameProblem } from '../accoun
 import { useAuth } from '../authContext'
 import { PasswordField, TextField } from '../components/fields'
 import { Alert, Button } from '../components/ui'
-import { Tabs, TabsList, TabsTrigger } from '@/components/kit/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/kit/tabs'
 import { errorMessage } from '../errors'
 import { useDocumentTitle } from '../hooks'
 
@@ -93,8 +93,9 @@ export default function LoginPage() {
           order, and gives you back the same deck.
         </p>
 
-        <div className="mt-8 rounded-lg border border-slate-200 bg-white p-6 sm:p-8">
-          <Tabs value={mode} onValueChange={switchMode} className="mb-6">
+        <div className="mt-8 rounded-lg border border-slate-200 bg-background p-6 sm:p-8">
+          {/* The form is the panel the two tabs control */}
+          <Tabs value={mode} onValueChange={switchMode}>
             <TabsList aria-label="Sign in or create an account" className="h-10 w-full rounded-md p-1">
               <TabsTrigger value="signin" className="rounded-sm font-semibold text-slate-600 data-[state=active]:text-slate-900 data-[state=active]:shadow-none data-[state=active]:ring-1 data-[state=active]:ring-slate-300">
                 Sign in
@@ -103,64 +104,66 @@ export default function LoginPage() {
                 Create account
               </TabsTrigger>
             </TabsList>
-          </Tabs>
 
-          <form onSubmit={submit} className="space-y-5" noValidate>
-            {mode === 'register' && (
-              <div className="grid gap-5 sm:grid-cols-2">
+            <TabsContent value={mode} className="mt-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+              <form onSubmit={submit} className="space-y-5" noValidate>
+                {mode === 'register' && (
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <TextField
+                      label="First name"
+                      value={firstName}
+                      onChange={(event) => setFirstName(event.target.value)}
+                      autoComplete="given-name"
+                      error={problems.firstName}
+                      required
+                    />
+                    <TextField
+                      label="Last name"
+                      value={lastName}
+                      onChange={(event) => setLastName(event.target.value)}
+                      autoComplete="family-name"
+                      error={problems.lastName}
+                      required
+                    />
+                  </div>
+                )}
                 <TextField
-                  label="First name"
-                  value={firstName}
-                  onChange={(event) => setFirstName(event.target.value)}
-                  autoComplete="given-name"
-                  error={problems.firstName}
+                  label="TAMU username"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  error={problems.username}
+                  required
+                  autoFocus
+                />
+                <PasswordField
+                  label="Password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  hint={mode === 'register' ? `At least ${MIN_PASSWORD_LENGTH} characters.` : undefined}
+                  error={problems.password}
                   required
                 />
-                <TextField
-                  label="Last name"
-                  value={lastName}
-                  onChange={(event) => setLastName(event.target.value)}
-                  autoComplete="family-name"
-                  error={problems.lastName}
-                  required
-                />
-              </div>
-            )}
-            <TextField
-              label="TAMU username"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              error={problems.username}
-              required
-              autoFocus
-            />
-            <PasswordField
-              label="Password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              hint={mode === 'register' ? `At least ${MIN_PASSWORD_LENGTH} characters.` : undefined}
-              error={problems.password}
-              required
-            />
-            {mode === 'register' && (
-              <PasswordField
-                label="Confirm password"
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
-                autoComplete="new-password"
-                error={problems.confirm}
-                required
-              />
-            )}
-            {error && <Alert tone="danger">{error}</Alert>}
-            <Button type="submit" variant="primary" className="h-10 w-full text-base" loading={busy}>
-              {mode === 'signin' ? 'Sign in' : 'Create account'}
-            </Button>
-          </form>
+                {mode === 'register' && (
+                  <PasswordField
+                    label="Confirm password"
+                    value={confirm}
+                    onChange={(event) => setConfirm(event.target.value)}
+                    autoComplete="new-password"
+                    error={problems.confirm}
+                    required
+                  />
+                )}
+                {error && <Alert tone="danger">{error}</Alert>}
+                <Button type="submit" variant="primary" className="h-10 w-full text-base" loading={busy}>
+                  {mode === 'signin' ? 'Sign in' : 'Create account'}
+                </Button>
+              </form>
+            </TabsContent>
+          </Tabs>
         </div>
 
         <p className="mt-6 flex gap-2 text-sm text-slate-600">

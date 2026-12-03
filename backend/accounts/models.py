@@ -6,6 +6,9 @@ from django.db import models
 DEFAULT_PREFERENCES: dict[str, object] = {
     "default_effort": "medium",
     "show_demo_options": False,
+    "theme": "system",
+    "text_size": "default",
+    "contrast": "system",
 }
 
 # Every account may spend this much on model calls over its lifetime; the limit does not reset

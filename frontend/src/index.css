@@ -3,7 +3,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* The app is light only for now; dark styles apply only under an explicit .dark class */
+/* Light by default. The theme, contrast and text size a person picks in Settings are set as
+   classes on <html>; dark styles apply only under .dark */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Texas A&M brand values (marcomm.tamu.edu, Aggie UX). Every color here is from the TAMU web
@@ -39,11 +40,16 @@
   --color-slate-800: #202020;
   --color-slate-900: #202020;
 
-  /* Status colors, used only with text or an icon */
+  /* Status colors, used only with text or an icon; a filled danger button has its own */
   --color-success: #166534;
   --color-warning: #92400e;
   --color-danger: #b91c1c;
   --color-info: #1e40af;
+  --color-danger-fill: #b91c1c;
+
+  /* Maroon as text: links, labels and icons. Filled maroon (buttons, the brand bar) keeps the
+     brand values above */
+  --color-link: #500000;
 
   --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
   --default-transition-duration: 200ms;
@@ -70,6 +76,103 @@
   --color-ring: #500000;
 }
 
+/* Dark, as Texas A&M's own dark services look (TAMU AI Chat): the TAMU grays for surfaces, the
+   maroon brand bar and maroon buttons kept with white text, and maroon text lightened to a
+   rose that keeps 6.8:1 on the page. Text grays keep 4.5:1 and control borders 3:1. */
+.dark {
+  color-scheme: dark;
+
+  --color-brand-50: color-mix(in srgb, #d19a9a 10%, #202020);
+  --color-brand-100: color-mix(in srgb, #d19a9a 16%, #202020);
+  --color-brand-200: color-mix(in srgb, #d19a9a 34%, #202020);
+  --color-brand-300: color-mix(in srgb, #d19a9a 50%, #202020);
+
+  --color-slate-50: #2a2a2a;
+  --color-slate-100: #3e3e3e;
+  --color-slate-200: #4a4a4a;
+  --color-slate-300: #858585;
+  --color-slate-400: #a7a7a7;
+  --color-slate-500: #bdbdbd;
+  --color-slate-600: #d1d1d1;
+  --color-slate-700: #e0e0e0;
+  --color-slate-800: #f6f6f6;
+  --color-slate-900: #f6f6f6;
+
+  --color-success: #4ade80;
+  --color-warning: #fbbf24;
+  --color-danger: #f87171;
+  --color-info: #93c5fd;
+
+  --color-link: #d19a9a;
+
+  --color-background: #202020;
+  --color-foreground: #f6f6f6;
+  --color-card: #202020;
+  --color-card-foreground: #f6f6f6;
+  --color-popover: #2a2a2a;
+  --color-popover-foreground: #f6f6f6;
+  --color-secondary: #2a2a2a;
+  --color-secondary-foreground: #f6f6f6;
+  --color-muted: #2a2a2a;
+  --color-muted-foreground: #bdbdbd;
+  --color-accent: #3e3e3e;
+  --color-accent-foreground: #f6f6f6;
+  --color-border: #4a4a4a;
+  --color-input: #858585;
+  --color-ring: #d19a9a;
+}
+
+/* More contrast, for low vision: body text at full strength, secondary text darker, dividers
+   and control borders strong enough to see at a glance, and a thicker focus ring */
+.contrast-more {
+  --color-slate-200: #858585;
+  --color-slate-300: #535353;
+  --color-slate-400: #3e3e3e;
+  --color-slate-500: #303030;
+  --color-slate-600: #202020;
+  --color-slate-700: #202020;
+  --color-slate-800: #000000;
+  --color-slate-900: #000000;
+  --color-link: #3c001c;
+  --color-foreground: #000000;
+  --color-muted-foreground: #303030;
+  --color-border: #858585;
+  --color-input: #535353;
+  --color-ring: #3c001c;
+}
+
+.dark.contrast-more {
+  --color-slate-50: #1a1a1a;
+  --color-slate-100: #2a2a2a;
+  --color-slate-200: #a7a7a7;
+  --color-slate-300: #d1d1d1;
+  --color-slate-400: #eaeaea;
+  --color-slate-500: #f6f6f6;
+  --color-slate-600: #ffffff;
+  --color-slate-700: #ffffff;
+  --color-slate-800: #ffffff;
+  --color-slate-900: #ffffff;
+  --color-link: #f0c4c4;
+  --color-background: #000000;
+  --color-foreground: #ffffff;
+  --color-card: #000000;
+  --color-popover: #121212;
+  --color-muted: #1a1a1a;
+  --color-muted-foreground: #f6f6f6;
+  --color-border: #a7a7a7;
+  --color-input: #d1d1d1;
+  --color-ring: #f0c4c4;
+}
+
+/* Text size scales everything sized in rem: text, spacing and controls together */
+html[data-text-size="large"] {
+  font-size: 112.5%;
+}
+
+html[data-text-size="larger"] {
+  font-size: 125%;
+}
+
 @layer base {
   /* Plain borders use the divider gray, as the ObsidianUI components expect */
   *,
@@ -83,7 +186,7 @@
   }
 
   body {
-    @apply bg-white font-sans text-slate-900 antialiased;
+    @apply bg-background font-sans text-slate-900 antialiased;
   }
 
   h1,
@@ -97,7 +200,11 @@
   }
 
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand-600;
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+
+  .contrast-more :focus-visible {
+    outline-width: 3px;
   }
 
   button:not(:disabled),

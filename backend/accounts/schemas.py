@@ -8,6 +8,10 @@ from pydantic import Field
 class PreferencesSchema(Schema):
     default_effort: Literal["low", "medium", "high"] = "medium"
     show_demo_options: bool = False
+    # How the app looks: following the computer's settings unless the person chooses
+    theme: Literal["system", "light", "dark"] = "system"
+    text_size: Literal["default", "large", "larger"] = "default"
+    contrast: Literal["system", "standard", "more"] = "system"
 
 
 class UserSchema(Schema):

@@ -53,15 +53,34 @@ export function scoreTone(score: number | null): ScoreTone {
   return 'danger'
 }
 
-export function fileKind(path: string): 'tex' | 'deck' | 'document' | 'pdf' | 'image' | 'style' | 'other' {
+export function fileKind(
+  path: string,
+): 'tex' | 'deck' | 'document' | 'pdf' | 'notes' | 'image' | 'style' | 'other' {
   const extension = path.split('.').pop()?.toLowerCase() ?? ''
   if (extension === 'tex') return 'tex'
   if (extension === 'pptx') return 'deck'
   if (extension === 'docx') return 'document'
   if (extension === 'pdf') return 'pdf'
+  if (['md', 'markdown', 'qmd', 'rmd', 'txt', 'text'].includes(extension)) return 'notes'
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'eps', 'webp'].includes(extension)) return 'image'
   if (['sty', 'cls', 'bst', 'bib'].includes(extension)) return 'style'
   return 'other'
+}
+
+// What a person's file is called while it is being made accessible
+export function materialName(path: string): string {
+  const lower = path.toLowerCase()
+  if (lower.endsWith('.docx')) return 'your document'
+  if (lower.endsWith('.pdf')) return 'your PDF'
+  if (/\.(md|markdown|qmd|rmd|txt|text)$/.test(lower)) return 'your notes'
+  return 'your slides'
+}
+
+// A Word document, notes in Markdown or plain text, or a PDF of pages rather than slides, is
+// read as pages
+export function readsAsPages(review: { source_format: string; containers: { kind: string }[] }): boolean {
+  if (['docx', 'markdown', 'text'].includes(review.source_format)) return true
+  return review.source_format === 'pdf' && review.containers[0]?.kind !== 'slide'
 }
 
 export function shortElementId(id: string): string {

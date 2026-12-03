@@ -3,6 +3,7 @@ import json
 from pathlib import Path, PurePosixPath
 from uuid import UUID
 
+from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES
 from a11y_pipeline.runs.known_descriptions import KnownDescriptions, known_descriptions
 from projects.models import FileVersion, ProjectFile, Run
 from projects.storage import ensure_versions, new_version, read_run_json
@@ -11,7 +12,13 @@ from projects.storage import ensure_versions, new_version, read_run_json
 # version, so making a file accessible again builds on what the person last saw and edited.
 
 READ_BLOCK = 1024 * 1024
-OFFICE_OUTPUTS = {".pptx": "output/updated.pptx", ".docx": "output/updated.docx"}
+# Formats whose run returns one updated file, which becomes that file's next version
+OFFICE_OUTPUTS = {
+    ".pptx": "output/updated.pptx",
+    ".docx": "output/updated.docx",
+    ".pdf": "output/updated.pdf",
+    **{suffix: f"output/updated{suffix}" for suffix in MARKDOWN_SUFFIXES},
+}
 BEAMER_OUTPUT = "output/updated_project"
 # How many earlier runs of a file are searched for the descriptions they wrote
 KNOWN_RUNS = 10

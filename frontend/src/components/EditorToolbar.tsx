@@ -49,7 +49,7 @@ export default function EditorToolbar({
   children?: ReactNode
 }) {
   return (
-    <div className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3">
+    <div className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-background px-3">
       <PanelToggle label="Show or hide the side panel" pressed={leftOpen} onClick={onToggleLeft}>
         <PanelLeft aria-hidden className="h-4 w-4" />
       </PanelToggle>

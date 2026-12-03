@@ -36,7 +36,7 @@ export default function Modal({
         if (event.target === dialog.current) onClose()
       }}
       className={cx(
-        'm-auto w-[calc(100%-2rem)] rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-lg backdrop:bg-slate-900/50',
+        'm-auto w-[calc(100%-2rem)] rounded-lg border border-slate-200 bg-popover p-0 text-slate-900 shadow-lg backdrop:bg-black/50',
         className ?? 'max-w-md',
       )}
     >

@@ -53,6 +53,11 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Equation has no readable text',
     explanation: 'A screen reader cannot read this equation aloud yet.',
   },
+  formula_read_as_stored: {
+    title: 'Equation read from its stored text',
+    explanation:
+      'It could not be read from the page, so a screen reader reads the text the PDF stores, which can be out of order. Check it.',
+  },
   visual_change: {
     title: 'The page looked different after tagging',
     explanation: 'Adding accessibility tags moved something on this page, so the change was blocked.',
@@ -142,6 +147,88 @@ const WORDING: Record<string, IssueWording> = {
     title: 'Title is not read first',
     explanation: 'Moving it automatically would change the slide, so reorder it in PowerPoint.',
   },
+  layout_review_disagreement: {
+    title: 'Check this part of the page',
+    explanation:
+      'The layout rules and the vision review read this part differently, and it could not be settled automatically.',
+  },
+  pdf_scanned_pages: {
+    title: 'Some pages are scans',
+    explanation: 'These pages are pictures of text, so they are described as pictures. Run text recognition (OCR) for better results.',
+  },
+  pdf_ocr_pages: {
+    title: 'Scanned pages were read by text recognition',
+    explanation:
+      'These pages are pictures of text. Their words were recognised (OCR) and added invisibly, so a screen reader can read them. Recognition can make mistakes, so check them.',
+  },
+  pdf_scanned: {
+    title: 'This PDF is a scan',
+    explanation: 'Its pages are pictures with no text a screen reader can read. Run text recognition (OCR) on it, then upload it again.',
+  },
+  pdf_rotated_pages: {
+    title: 'Some pages are turned sideways',
+    explanation: 'Their reading order is checked less reliably. Check those pages.',
+  },
+  pdf_password: {
+    title: 'This PDF needs a password',
+    explanation: 'Save a copy without the password and upload it.',
+  },
+  pdf_unreadable: {
+    title: 'This file could not be read as a PDF',
+    explanation: 'It may be damaged. Export it to PDF again and upload the new copy.',
+  },
+  pdf_retagged: {
+    title: 'Tags were rebuilt',
+    explanation:
+      'This PDF was already tagged. Its tags now follow the page, keeping the descriptions its pictures had and what it marked as decoration.',
+  },
+  remote_image_not_described: {
+    title: 'Picture from the web has no description',
+    explanation:
+      'It is not downloaded, so it could not be described. Write a description in its alt text, or upload the picture with your notes.',
+  },
+  link_without_text: {
+    title: 'Link has no words',
+    explanation: 'A screen reader can only read out its web address. Give the link words that say where it goes.',
+  },
+  table_header_empty: {
+    title: 'Table columns have no names',
+    explanation: 'The header row is empty, so a screen reader cannot say which column a cell is in.',
+  },
+  outline_failed: {
+    title: 'Headings were not decided',
+    explanation: 'Which lines are headings could not be decided this time, so they were left as text. Run it again, or mark headings yourself.',
+  },
+  structure_not_read: {
+    title: 'Layout could not be read',
+    explanation:
+      'The headings, lists and tables of this text file could not be told apart safely, so its text is kept as it is. Mark headings by underlining them with = or - signs.',
+  },
+  structure_not_written: {
+    title: 'Structure could not be written',
+    explanation: 'The headings, lists and tables could not be written without changing the text, so the text is kept as it is.',
+  },
+  encoding_repaired: {
+    title: 'Garbled characters were repaired',
+    explanation: 'Some characters had been saved in two encodings at once, such as â€™ for ’. They were put back.',
+  },
+  embedded_file_not_shown: {
+    title: 'Embedded note or file is not shown',
+    explanation:
+      'The web page can only name what this line shows from another note or file. Copy what matters into these notes.',
+  },
+  frame_without_title: {
+    title: 'Embedded frame has no title',
+    explanation: 'A screen reader cannot say what the embedded content is. Give the frame a title.',
+  },
+  no_headings: {
+    title: 'No headings',
+    explanation: 'Without headings, screen reader users cannot jump between the parts of the document.',
+  },
+  content_changed: {
+    title: 'Fixes were not written',
+    explanation: 'Writing the fixes would have changed the document’s text, so the original was kept unchanged.',
+  },
   reading_order_unclear: {
     title: 'Check the reading order',
     explanation:
@@ -193,6 +280,9 @@ export function severityWord(severity: string): string {
 export function issueWhere(issue: ReviewIssue): string | null {
   const page = issue.details?.page
   if (typeof page === 'number') return `Page ${page}`
+  // Text files such as Markdown and plain text have lines, not pages
+  const line = issue.details?.line
+  if (typeof line === 'number') return `Line ${line}`
   const quoted = issue.details?.quoted_label
   if (typeof quoted === 'string') return `mentions “${quoted}”`
   return null

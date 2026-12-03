@@ -6,6 +6,7 @@ from pathlib import Path
 from django.tasks import task
 from django.utils import timezone
 
+from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES
 from a11y_pipeline.cli import _model_client
 from a11y_pipeline.config import Settings
 from a11y_pipeline.models.client import ModelClient, ModelRequest, ModelResponse
@@ -31,6 +32,9 @@ REFRESH_INPUTS = [
     "manifest.json",
     "output/updated.pptx",
     "output/updated.docx",
+    "output/updated.pdf",
+    *(f"output/updated{suffix}" for suffix in MARKDOWN_SUFFIXES),
+    "output/updated.html",
     "output/changes.diff",
 ]
 

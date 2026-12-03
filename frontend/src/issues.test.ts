@@ -31,6 +31,7 @@ describe('issueWhere', () => {
     expect(issueWhere(issue('contradicts_source', 'veto', { details: { quoted_label: 'Fold 3' } }))).toBe(
       'mentions “Fold 3”',
     )
+    expect(issueWhere(issue('vague_link_text', 'warning', { details: { line: 12 } }))).toBe('Line 12')
     expect(issueWhere(issue('alt_missing', 'error'))).toBeNull()
   })
 })

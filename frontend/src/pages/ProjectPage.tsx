@@ -11,7 +11,7 @@ import type { Project } from '../types'
 const STEPS = [
   {
     title: 'Upload your course files',
-    text: 'PowerPoint decks (.pptx), Word documents (.docx), or a .zip with your Beamer .tex files.',
+    text: 'PDFs, PowerPoint decks (.pptx), Word documents (.docx), notes (.md or .txt), or a .zip with your Beamer .tex files.',
   },
   { title: 'Make them accessible', text: 'Choose a file, or all of them, and an effort level. Large files take a few minutes.' },
   { title: 'Review and download', text: 'Check what changed, then download the same file with the fixes inside, or a PDF.' },
@@ -74,7 +74,7 @@ export default function ProjectPage() {
           <ol className="mt-4 grid gap-6 sm:grid-cols-3">
             {STEPS.map((step, index) => (
               <li key={step.title}>
-                <span className="text-sm font-semibold text-brand-800">Step {index + 1}</span>
+                <span className="text-sm font-semibold text-link">Step {index + 1}</span>
                 <p className="mt-1 font-semibold text-slate-900">{step.title}</p>
                 <p className="mt-1 text-sm text-slate-600">{step.text}</p>
               </li>

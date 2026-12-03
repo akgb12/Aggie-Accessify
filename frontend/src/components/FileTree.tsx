@@ -22,6 +22,7 @@ const ICONS = {
   deck: Presentation,
   document: FileText,
   pdf: FileText,
+  notes: FileText,
   image: Image,
   style: Palette,
   other: FileIcon,
@@ -87,7 +88,7 @@ export default function FileTree({ files, targets, latestByFile, selectedFile, o
     const Icon = ICONS[fileKind(node.path)]
     const body = (
       <>
-        <Icon aria-hidden className={cx('h-4 w-4 shrink-0', isTarget ? 'text-brand-800' : 'text-slate-400')} />
+        <Icon aria-hidden className={cx('h-4 w-4 shrink-0', isTarget ? 'text-link' : 'text-slate-400')} />
         <span className="min-w-0 flex-1">
           <span className={cx('block truncate', !isTarget && 'text-slate-400')}>{node.name}</span>
           {isTarget && (
@@ -124,7 +125,7 @@ export default function FileTree({ files, targets, latestByFile, selectedFile, o
           type="button"
           onClick={() => onRemove(node.path)}
           aria-label={`Remove ${node.path}`}
-          className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md text-slate-600 opacity-0 hover:bg-red-50 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+          className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md text-slate-600 opacity-0 hover:bg-red-50 hover:text-danger dark:hover:bg-red-950/50 focus-visible:opacity-100 group-hover:opacity-100"
         >
           <X aria-hidden className="h-3.5 w-3.5" />
         </button>

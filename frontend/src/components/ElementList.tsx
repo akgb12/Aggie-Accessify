@@ -1,6 +1,6 @@
 import { ListFilter, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { containerLabel, containerTitle, elementLabel } from '../format'
+import { containerLabel, containerTitle, elementLabel, readsAsPages } from '../format'
 import { needsAttention, statusGroup, statusLabel } from '../status'
 import type { ElementStatus, Review, ReviewElement } from '../types'
 import { cx } from './classes'
@@ -79,7 +79,7 @@ export default function ElementList({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={review.source_format === 'docx' ? 'Search the document' : 'Search slides'}
+            placeholder={readsAsPages(review) ? 'Search the document' : 'Search slides'}
             className="h-9 w-full rounded-md border border-slate-300 pl-8 pr-3 text-sm placeholder:text-slate-400"
           />
         </label>
@@ -95,7 +95,7 @@ export default function ElementList({
                   scope === value ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-600 hover:bg-slate-100',
                 )}
               >
-                {value === 'page' ? `Page ${pageNumber}` : review.source_format === 'docx' ? 'All pages' : 'All slides'}
+                {value === 'page' ? `Page ${pageNumber}` : readsAsPages(review) ? 'All pages' : 'All slides'}
               </button>
             ))}
           </div>
@@ -128,7 +128,7 @@ export default function ElementList({
                   : 'No elements here.'}
             </p>
             {hidden > 0 && (
-              <button onClick={onShowAll} className="mt-2 font-medium text-brand-700 underline hover:text-brand-800">
+              <button onClick={onShowAll} className="mt-2 font-medium text-link underline hover:text-link">
                 Show all {hidden} hidden element{hidden === 1 ? '' : 's'}
               </button>
             )}
@@ -136,7 +136,7 @@ export default function ElementList({
         )}
         {groups.map((group) => (
           <section key={group.id} className="mb-2">
-            <h2 className="sticky top-0 z-10 truncate bg-white px-2 py-1 text-xs font-semibold text-slate-700">
+            <h2 className="sticky top-0 z-10 truncate bg-background px-2 py-1 text-xs font-semibold text-slate-700">
               {containerLabel(group.id)}
               {group.title && <span className="ml-1 font-normal text-slate-400">· {group.title}</span>}
             </h2>

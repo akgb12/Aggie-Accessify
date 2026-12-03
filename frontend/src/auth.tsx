@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, ApiError, AUTH_EXPIRED_EVENT } from './api'
+import {
+  applyAppearance,
+  cleanAppearance,
+  storeAppearance,
+  storedAppearance,
+  watchSystemLook,
+} from './appearance'
 import { AuthContext } from './authContext'
 import type { Preferences, Registration, User } from './types'
 
@@ -18,6 +25,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => setLoading(false))
   }, [])
+
+  // The signed-in person's look, or the one last used in this browser on the sign-in page; a
+  // look that follows the computer changes with it
+  const preferences = user?.preferences
+  useEffect(() => {
+    const appearance = preferences ? cleanAppearance(preferences) : storedAppearance()
+    const apply = () => applyAppearance(appearance)
+    apply()
+    if (preferences) storeAppearance(appearance)
+    return watchSystemLook(apply)
+  }, [preferences])
 
   useEffect(() => {
     const expired = () => setUser(null)

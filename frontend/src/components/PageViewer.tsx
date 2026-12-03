@@ -85,7 +85,7 @@ export default function PageViewer({ pages, pageNumber, elements, selectedId, on
         if (event.key === 'ArrowRight' && pageNumber < pages.length) onPage(pageNumber + 1)
       }}
     >
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-2">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-background px-2">
         <div className="flex items-center gap-1">
           <IconButton label="Previous page" disabled={pageNumber <= 1} onClick={() => onPage(pageNumber - 1)}>
             <ChevronLeft aria-hidden className="h-4 w-4" />

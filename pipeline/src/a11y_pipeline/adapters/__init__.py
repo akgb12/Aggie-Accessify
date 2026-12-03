@@ -7,6 +7,8 @@ from typing import Any
 from a11y_pipeline.adapters.base import PreparedDocument, SourceAdapter, WrittenDocument
 from a11y_pipeline.adapters.context import figure_context
 from a11y_pipeline.adapters.docx import DocxAdapter
+from a11y_pipeline.adapters.markdown import MarkdownAdapter
+from a11y_pipeline.adapters.pdf import PdfAdapter
 from a11y_pipeline.adapters.pptx import PptxAdapter
 from a11y_pipeline.adapters.tex_beamer.aux_reader import apply_aux_mapping, read_aux
 from a11y_pipeline.adapters.tex_beamer.builder import build, summarize
@@ -27,14 +29,16 @@ from a11y_pipeline.adapters.tex_beamer.preflight import preflight
 from a11y_pipeline.adapters.tex_beamer.recovery import compile_marked_copy
 from a11y_pipeline.adapters.tex_beamer.working_copy import create_working_copies
 from a11y_pipeline.adapters.tex_beamer.writer import verify_updated_project, write_updated_project
+from a11y_pipeline.adapters.text import TextAdapter
 from a11y_pipeline.bundle.bundle import Bundle
+from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES, TEXT_SUFFIXES
 from a11y_pipeline.capabilities.base import FigureDescriptionInput
 from a11y_pipeline.evaluation.concepts import (
     build_figure_concepts,
     infer_tikz_labels,
 )
 from a11y_pipeline.evaluation.hidden_labels import detect_figure_hidden_labels
-from a11y_pipeline.evaluation.page_contrast import FaintWord, faint_words
+from a11y_pipeline.evaluation.page_contrast import faint_text_issues
 from a11y_pipeline.ir.models import DocumentIR, Element, Issue
 from a11y_pipeline.render.crop import crop_pdf_bbox
 from a11y_pipeline.render.pixeldiff import compare_pdf_pixels, visual_change_issues
@@ -183,25 +187,7 @@ def _contrast_issues(edits: list[ColourEdit], reference: Path, work: Path) -> li
                 details={"file": edit.file, "line": edit.line, "kind": edit.kind},
             )
         )
-    by_page: dict[int, list[FaintWord]] = {}
-    for word in faint_words(reference, work / "contrast"):
-        by_page.setdefault(word.page, []).append(word)
-    for page, words in sorted(by_page.items()):
-        sample = " ".join(word.text for word in words[:6])
-        lowest = min(words, key=lambda word: word.ratio)
-        issues.append(
-            Issue(
-                element_id=None,
-                code="low_contrast",
-                severity="warning",
-                message=(
-                    f'Text on page {page} is hard to read on its background ("{sample}", '
-                    f"about {lowest.ratio:.1f}:1; at least {lowest.required:g}:1 is needed). "
-                    "Use a darker or lighter colour in the source."
-                ),
-                details={"page": page, "ratio": round(lowest.ratio, 2), "words": len(words)},
-            )
-        )
+    issues.extend(faint_text_issues(reference, work / "contrast"))
     return issues
 
 
@@ -247,17 +233,26 @@ ADAPTER_REGISTRY: dict[str, SourceAdapter] = {
     "tex-beamer": TexBeamerAdapter(),
     "pptx": PptxAdapter(),
     "docx": DocxAdapter(),
+    "pdf": PdfAdapter(),
+    "markdown": MarkdownAdapter(),
+    "text": TextAdapter(),
 }
 
 
 def adapter_name_for(main_file: str) -> str:
-    # A PowerPoint deck or Word document uses its own adapter; every other entry point is
+    # A PowerPoint deck, Word document or PDF uses its own adapter; every other entry point is
     # Beamer source
     lower = main_file.lower()
     if lower.endswith(".pptx"):
         return "pptx"
     if lower.endswith(".docx"):
         return "docx"
+    if lower.endswith(".pdf"):
+        return "pdf"
+    if lower.endswith(MARKDOWN_SUFFIXES):
+        return "markdown"
+    if lower.endswith(TEXT_SUFFIXES):
+        return "text"
     return "tex-beamer"
 
 

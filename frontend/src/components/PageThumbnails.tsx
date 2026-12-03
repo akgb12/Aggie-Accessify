@@ -32,8 +32,8 @@ export default function PageThumbnails({
               aria-label={`Go to page ${page.number}${flaggedPages.has(page.number) ? ', has items to review' : ''}`}
               style={{ aspectRatio: `${page.width_points} / ${page.height_points}` }}
               className={cx(
-                'relative block w-full overflow-hidden rounded-md border-2 bg-white ring-1 ring-slate-200',
-                page.number === pageNumber ? 'border-brand-600' : 'border-transparent hover:border-slate-300',
+                'relative block w-full overflow-hidden rounded-md border-2 bg-background ring-1 ring-slate-200',
+                page.number === pageNumber ? 'border-link' : 'border-transparent hover:border-slate-300',
               )}
             >
               <img
@@ -43,11 +43,11 @@ export default function PageThumbnails({
                 decoding="async"
                 className="absolute inset-0 h-full w-full"
               />
-              <span className="absolute bottom-0 left-0 rounded-tr bg-slate-900/80 px-1.5 text-xs text-white">
+              <span className="absolute bottom-0 left-0 rounded-tr bg-black/80 px-1.5 text-xs text-white">
                 {page.number}
               </span>
               {flaggedPages.has(page.number) && (
-                <span aria-hidden className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-white" />
+                <span aria-hidden className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-background" />
               )}
             </button>
           </li>

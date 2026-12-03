@@ -29,6 +29,27 @@ def crop_pdf_bbox(
     return output_path
 
 
+def crop_pdf_boxes(
+    pdf_path: Path,
+    page: int,
+    crops: list[tuple[tuple[float, float, float, float], Path]],
+    dpi: int = 200,
+    padding: int = 4,
+) -> None:
+    # Several crops of one page from a single rendering of it
+    if not crops:
+        return
+    page_box = page_box_points(pdf_path, page)
+    with tempfile.TemporaryDirectory(prefix="a11y-crop-") as temporary:
+        rendered = Path(temporary) / "page.png"
+        render_page(pdf_path, page, rendered, dpi)
+        with Image.open(rendered) as image:
+            for bbox, output_path in crops:
+                pixel_box = pdf_bbox_to_pixels(bbox, page_box, dpi, padding, image.size)
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                image.crop(pixel_box).save(output_path, format="PNG")
+
+
 def page_box_points(
     pdf_path: Path,
     page: int,

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { editorPath, whyNoTargets } from '../editorState'
-import { formatDuration, relativeTime } from '../format'
+import { formatDuration, materialName, relativeTime } from '../format'
 import { isFinished } from '../status'
 import type { Project, Run } from '../types'
 import TranslateForm from './TranslateForm'
@@ -45,8 +45,8 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
     return (
       <Centered>
         <EmptyState icon={<FileText aria-hidden className="h-6 w-6" />} title="Nothing to make accessible yet">
-          Only PDFs or other files were found. Use Add files on the left to add a PowerPoint (.pptx) deck, a Word
-          (.docx) document or the LaTeX source of your Beamer slides. A PDF alone cannot be made accessible here.
+          No course materials were found. Use Add files on the left to add a PDF, a PowerPoint (.pptx) deck, a Word
+          (.docx) document, notes (.md or .txt) or the LaTeX source of your Beamer slides.
         </EmptyState>
       </Centered>
     )
@@ -76,9 +76,9 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
     return (
       <Centered>
         <div role="status" aria-live="polite" className="text-center">
-          <Spinner className="mx-auto h-8 w-8 text-brand-800" />
+          <Spinner className="mx-auto h-8 w-8 text-link" />
           <p className="mt-4 text-lg font-semibold text-slate-900">
-            {run.status === 'queued' ? 'Waiting to start' : `Making ${file.toLowerCase().endsWith('.docx') ? 'your document' : 'your slides'} accessible`}
+            {run.status === 'queued' ? 'Waiting to start' : `Making ${materialName(file)} accessible`}
           </p>
           <p className="mt-1 text-sm text-slate-600">
             Describing figures, fixing headings, titles and reading order, and checking that nothing visible changed.
@@ -121,7 +121,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
 
   return (
     <Centered>
-      <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-6">
+      <div className="space-y-5 rounded-lg border border-slate-200 bg-background p-6">
         <div>
           <h2 className="truncate text-xl font-semibold text-slate-900" title={file}>
             {file.split('/').pop()}
@@ -146,7 +146,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
             <button
               type="button"
               onClick={() => setHistory(true)}
-              className="inline-flex items-center gap-1.5 font-semibold text-brand-800 underline underline-offset-4"
+              className="inline-flex items-center gap-1.5 font-semibold text-link underline underline-offset-4"
             >
               <History aria-hidden className="h-4 w-4" />
               Version history
@@ -157,7 +157,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
         {run && run.status === 'succeeded' && (
           <Link
             to={editorPath(project.id, file, run.id)}
-            className="block text-center text-sm font-semibold text-brand-800 underline underline-offset-4"
+            className="block text-center text-sm font-semibold text-link underline underline-offset-4"
           >
             Open the last finished run
           </Link>

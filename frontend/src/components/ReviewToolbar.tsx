@@ -13,7 +13,7 @@ import type { ReactNode } from 'react'
 import { artifactUrl } from '../api'
 import { formatCost } from '../format'
 import { outputHint, outputKind } from '../outputs'
-import type { ReviewOutput, Run } from '../types'
+import type { LayoutReviewStats, ReviewOutput, Run } from '../types'
 import EditorToolbar, { PanelToggle } from './EditorToolbar'
 import Popover from './Popover'
 
@@ -61,6 +61,7 @@ interface Props {
   run: Run
   projectName: string
   renderEngine: string | null
+  layoutReview?: LayoutReviewStats | null
   outputs: ReviewOutput[]
   updatingOutputs?: boolean
   attentionCount: number
@@ -75,6 +76,7 @@ export default function ReviewToolbar({
   run,
   projectName,
   renderEngine,
+  layoutReview = null,
   outputs,
   updatingOutputs = false,
   attentionCount,
@@ -114,6 +116,18 @@ export default function ReviewToolbar({
               <dd>
                 Started from version {run.input_version}
                 {run.output_version !== null ? `, saved as version ${run.output_version}` : ', not saved as a new one'}
+              </dd>
+            </>
+          )}
+          {layoutReview && layoutReview.pages_reviewed > 0 && (
+            <>
+              <dt className="text-slate-600">Layout check</dt>
+              <dd>
+                <span className="tabular-nums">{layoutReview.agreement}%</span> agreement with the vision review
+                <span className="block text-sm text-slate-600">
+                  {layoutReview.decisions.toLocaleString()} decisions on {layoutReview.pages_reviewed}{' '}
+                  {layoutReview.pages_reviewed === 1 ? 'page' : 'pages'}
+                </span>
               </dd>
             </>
           )}

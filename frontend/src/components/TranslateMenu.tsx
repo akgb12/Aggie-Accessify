@@ -31,7 +31,7 @@ export default function TranslateMenu({ projectId, file, runs, version, onStarte
       width="w-80"
       label="Run again"
       icon={<RotateCw aria-hidden className="h-4 w-4" />}
-      buttonClassName="border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 data-[state=open]:bg-slate-100"
+      buttonClassName="border border-slate-300 bg-background text-slate-800 hover:bg-slate-50 data-[state=open]:bg-slate-100"
     >
       <div className="space-y-5">
         <TranslateForm

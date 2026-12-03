@@ -144,3 +144,20 @@ def test_candidate_selection_falls_back_to_c0() -> None:
     selected = select_best_candidate(candidates, floor_a=60, floor_f=90)
 
     assert selected.candidate_id == "c0"
+
+
+def test_pdfs_use_the_office_floor_and_latex_its_own() -> None:
+    from types import SimpleNamespace
+
+    from a11y_pipeline.config import Settings
+    from a11y_pipeline.orchestration.nodes import _floors
+
+    settings = Settings(model_provider="fake")
+    for name, floor in (
+        ("pdf", settings.floor_a_pptx),
+        ("docx", settings.floor_a_pptx),
+        ("pptx", settings.floor_a_pptx),
+        ("tex_beamer", settings.floor_a),
+    ):
+        state = SimpleNamespace(adapter_name=name, config=settings)
+        assert _floors(state) == (floor, settings.floor_f)  # type: ignore[arg-type]

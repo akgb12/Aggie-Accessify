@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import boto3
+import pikepdf
 import pytest
 from django.conf import settings as django_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -182,16 +183,42 @@ def _upload(client: Client, project_id: str, files: dict[str, bytes]):
     )
 
 
+def _pdf_bytes() -> bytes:
+    # A one-page PDF with a line of text on it
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica
+        )
+    )
+    page = pikepdf.Dictionary(
+        Type=pikepdf.Name.Page,
+        MediaBox=pikepdf.Array([0, 0, 612, 792]),
+        Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)),
+        Contents=pdf.make_stream(b"BT /F1 12 Tf 72 700 Td (Week one notes) Tj ET"),
+    )
+    pdf.pages.append(pikepdf.Page(page))
+    buffer = io.BytesIO()
+    pdf.save(buffer)
+    return buffer.getvalue()
+
+
 @pytest.mark.django_db
-def test_preflight_explains_a_pdf_only_project(client: Client) -> None:
-    # A PDF alone has no source to remediate and says so
+def test_a_pdf_on_its_own_is_the_file_to_make_accessible(client: Client) -> None:
+    project = _create_project(client)
+    assert _upload(client, project["id"], {"slides.pdf": _pdf_bytes()}).status_code == 200
+    result = client.get(f"/api/projects/{project['id']}/preflight").json()
+    assert result["ok"] is True
+    assert result["main_file"] == "slides.pdf"
+
+
+@pytest.mark.django_db
+def test_preflight_explains_a_pdf_that_cannot_be_read(client: Client) -> None:
     project = _create_project(client)
     assert _upload(client, project["id"], {"slides.pdf": b"%PDF-1.4"}).status_code == 200
     result = client.get(f"/api/projects/{project['id']}/preflight").json()
     assert result["ok"] is False
-    assert result["main_file"] is None
-    assert result["problem"]["code"] == "no_tex_files"
-    assert "PDF" in result["problem"]["message"]
+    assert [issue["code"] for issue in result["issues"]] == ["pdf_unreadable"]
 
 
 @pytest.mark.django_db

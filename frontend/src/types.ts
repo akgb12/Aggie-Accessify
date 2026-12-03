@@ -1,11 +1,13 @@
 // Types matching the Django Ninja schemas and review payload from the backend
 
+import type { Appearance } from './appearance'
+
 export type RunStatus = 'queued' | 'running' | 'blocked' | 'succeeded' | 'failed'
 export type Effort = 'baseline' | 'low' | 'medium' | 'high'
 
 export type DefaultEffort = Exclude<Effort, 'baseline'>
 
-export interface Preferences {
+export interface Preferences extends Appearance {
   default_effort: DefaultEffort
   show_demo_options: boolean
 }
@@ -207,10 +209,21 @@ export interface ReviewOutput {
   path: string
 }
 
+// How often the layout rules and the vision review agreed on a PDF's structure
+export interface LayoutReviewStats {
+  pages_reviewed: number
+  decisions: number
+  agreed?: number
+  agreement?: number
+  by_kind?: Record<string, { decisions: number; agreed: number; agreement: number }>
+  outcomes?: Record<string, number>
+  most_disagreement_pages?: number[]
+}
+
 export interface Review {
   run_id: string
   render_engine: string | null
-  source_format: 'tex-beamer' | 'pptx' | 'docx'
+  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf' | 'markdown' | 'text'
   outputs: ReviewOutput[]
   containers: ReviewContainer[]
   elements: ReviewElement[]
@@ -219,6 +232,7 @@ export interface Review {
   stop_reason: string
   round_history: unknown[]
   issues: ReviewIssue[]
+  layout_review?: LayoutReviewStats | null
   // True while an older run gains the downloads added since it finished
   refreshing?: boolean
 }

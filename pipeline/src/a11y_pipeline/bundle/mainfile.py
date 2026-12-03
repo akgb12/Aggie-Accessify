@@ -1,6 +1,8 @@
+import codecs
+import re
 import zipfile
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from pylatexenc.latexwalker import (
     LatexEnvironmentNode,
@@ -10,6 +12,8 @@ from pylatexenc.latexwalker import (
     get_default_latex_context_db,
 )
 from pylatexenc.macrospec import MacroSpec
+
+from a11y_pipeline.bundle.text_decode import decode_text
 
 
 class MainFileError(ValueError):
@@ -94,6 +98,94 @@ def is_office_main_file(path: Path) -> bool:
     )
 
 
+PDF_SUFFIX = ".pdf"
+
+
+def is_pdf_main_file(path: Path) -> bool:
+    # A PDF handed in as the material itself starts with the PDF header
+    if path.suffix.lower() != PDF_SUFFIX or not path.is_file():
+        return False
+    with path.open("rb") as source:
+        return source.read(1024).lstrip().startswith(b"%PDF-")
+
+
+def list_pdf_main_files(root: Path) -> list[str]:
+    # PDFs are the material only when no LaTeX source came with them; beside a .tex file a
+    # PDF is a figure or the compiled slides
+    if any(path.is_file() for path in root.rglob("*.tex")):
+        return []
+    return [
+        path.relative_to(root).as_posix()
+        for path in sorted(root.rglob("*"))
+        if "__MACOSX" not in path.parts and is_pdf_main_file(path)
+    ]
+
+
+# Markdown and the notebooks-as-text formats built on it: Quarto and R Markdown
+MARKDOWN_SUFFIXES = (".md", ".markdown", ".qmd", ".rmd")
+
+
+# Plain text notes
+TEXT_SUFFIXES = (".txt", ".text")
+# Text files that come with software or data rather than being anyone's notes
+NOT_NOTES = re.compile(
+    r"^(licen[cs]e|copying|notice|authors|contributors|requirements|constraints|cmakelists"
+    r"|robots|third[-_ ]?party[-_ ]?notices|entry_points|top_level|dependency_links|sources"
+    r"|installer|wheel|record)([-_.].*)?$",
+    re.IGNORECASE,
+)
+SOFTWARE_FOLDERS = {"node_modules", "site-packages", "__pycache__", "__MACOSX"}
+
+
+def is_markdown_main_file(path: Path) -> bool:
+    # A Markdown file is text; one that is not UTF-8 or that holds NUL bytes is not
+    if path.suffix.lower() not in MARKDOWN_SUFFIXES or not path.is_file():
+        return False
+    try:
+        head = path.read_bytes()[:4096]
+        # A character cut off at the end of the first bytes is not a fault
+        codecs.getincrementaldecoder("utf-8")().decode(head, final=False)
+    except (OSError, UnicodeDecodeError):
+        return False
+    return b"\x00" not in head
+
+
+def is_text_main_file(path: Path) -> bool:
+    if path.suffix.lower() not in TEXT_SUFFIXES or not path.is_file():
+        return False
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    return bool(data.strip()) and decode_text(data) is not None
+
+
+def is_notes_path(relative: str) -> bool:
+    # Notes are Markdown or plain text files outside hidden folders, such as an Obsidian vault's
+    # .obsidian and .trash; Excalidraw drawings, which Obsidian also saves as Markdown, and the
+    # text files that come with software are not notes
+    path = PurePosixPath(relative)
+    suffix = path.suffix.lower()
+    if any(part.startswith(".") or part in SOFTWARE_FOLDERS for part in path.parts):
+        return False
+    if any(part.endswith((".dist-info", ".egg-info")) for part in path.parts):
+        return False
+    if suffix in MARKDOWN_SUFFIXES:
+        return not path.name.lower().endswith(".excalidraw.md")
+    return suffix in TEXT_SUFFIXES and not NOT_NOTES.match(path.stem)
+
+
+def list_notes_main_files(root: Path) -> list[str]:
+    # Notes, in Markdown or plain text, are the material only when nothing else is: beside
+    # slides, a document or a PDF a README describes them
+    found = []
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root).as_posix()
+        if is_notes_path(relative) and (is_markdown_main_file(path) or is_text_main_file(path)):
+            found.append(relative)
+    return found
+
+
 def _validated_override(root: Path, main_file: str) -> str:
     # Validate an explicitly selected main source
     root_resolved = root.resolve()
@@ -106,6 +198,15 @@ def _validated_override(root: Path, main_file: str) -> str:
     if suffix in OFFICE_SUFFIXES:
         if not is_office_main_file(candidate):
             raise MainFileNotFoundError(f"File is not a {OFFICE_NAMES[suffix]}: {main_file}")
+    elif suffix == PDF_SUFFIX:
+        if not is_pdf_main_file(candidate):
+            raise MainFileNotFoundError(f"File is not a PDF: {main_file}")
+    elif suffix in MARKDOWN_SUFFIXES:
+        if not is_markdown_main_file(candidate):
+            raise MainFileNotFoundError(f"File is not a Markdown text file: {main_file}")
+    elif suffix in TEXT_SUFFIXES:
+        if not is_text_main_file(candidate):
+            raise MainFileNotFoundError(f"File is not a plain text file: {main_file}")
     elif not is_beamer_main_file(candidate):
         raise MainFileNotFoundError(f"File is not a Beamer main file: {main_file}")
     return candidate.relative_to(root_resolved).as_posix()
@@ -130,12 +231,18 @@ def list_office_main_files(root: Path) -> list[str]:
 
 
 def list_main_files(root: Path) -> list[str]:
-    # Every translatable entry point: Beamer sources, PowerPoint decks and Word documents
-    return sorted([*list_beamer_main_files(root), *list_office_main_files(root)])
+    # Every translatable entry point: Beamer sources, PowerPoint decks, Word documents and
+    # PDFs, or notes in Markdown or plain text when there is none of those
+    found = [
+        *list_beamer_main_files(root),
+        *list_office_main_files(root),
+        *list_pdf_main_files(root),
+    ]
+    return sorted(found or list_notes_main_files(root))
 
 
 def find_main_file(root: Path, main_file: str | None = None) -> str:
-    # Find the only entry point (Beamer source, PowerPoint deck or Word document) in a bundle
+    # Find the only entry point (Beamer source, PowerPoint deck, Word document or PDF) in a bundle
     if not root.is_dir():
         raise MainFileNotFoundError(f"Bundle root is not a directory: {root}")
     if main_file is not None:
@@ -143,7 +250,9 @@ def find_main_file(root: Path, main_file: str | None = None) -> str:
 
     candidates = list_main_files(root)
     if not candidates:
-        raise MainFileNotFoundError("No Beamer main file, PowerPoint deck or Word document found")
+        raise MainFileNotFoundError(
+            "No Beamer main file, PowerPoint deck, Word document, PDF, Markdown or text file found"
+        )
     if len(candidates) > 1:
         names = ", ".join(candidates)
         raise MultipleMainFilesError(f"Several main files found: {names}")

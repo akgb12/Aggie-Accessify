@@ -15,11 +15,11 @@ export type Tone = 'neutral' | 'brand' | 'success' | 'info' | 'warning' | 'dange
 
 const TONE_CLASSES: Record<Tone, string> = {
   neutral: 'bg-slate-50 text-slate-700 ring-slate-200',
-  brand: 'bg-brand-50 text-brand-800 ring-brand-200',
-  success: 'bg-green-50 text-success ring-green-200',
-  info: 'bg-blue-50 text-info ring-blue-200',
-  warning: 'bg-amber-50 text-warning ring-amber-200',
-  danger: 'bg-red-50 text-danger ring-red-200',
+  brand: 'bg-brand-50 text-link ring-brand-200',
+  success: 'bg-green-50 text-success ring-green-200 dark:bg-green-950/50 dark:ring-green-900',
+  info: 'bg-blue-50 text-info ring-blue-200 dark:bg-blue-950/50 dark:ring-blue-900',
+  warning: 'bg-amber-50 text-warning ring-amber-200 dark:bg-amber-950/50 dark:ring-amber-900',
+  danger: 'bg-red-50 text-danger ring-red-200 dark:bg-red-950/50 dark:ring-red-900',
 }
 
 export function PageContainer({ children }: { children: ReactNode }) {
@@ -100,7 +100,7 @@ export function Card({
   flush?: boolean
 }) {
   return (
-    <section className={cx('rounded-lg border border-slate-200 bg-white', className)}>
+    <section className={cx('rounded-lg border border-slate-200 bg-background', className)}>
       {(title || action) && (
         <header className="flex items-start justify-between gap-3 px-5 pt-4">
           <div>
@@ -119,17 +119,17 @@ const ALERT_STYLES: Record<
   'info' | 'success' | 'warning' | 'danger',
   { box: string; icon: ReactNode }
 > = {
-  info: { box: 'border-blue-200 bg-blue-50 text-slate-900 [&_svg]:text-info', icon: <Info className="h-5 w-5" /> },
+  info: { box: 'border-blue-200 bg-blue-50 text-slate-900 dark:border-blue-900 dark:bg-blue-950/50 [&_svg]:text-info', icon: <Info className="h-5 w-5" /> },
   success: {
-    box: 'border-green-200 bg-green-50 text-slate-900 [&_svg]:text-success',
+    box: 'border-green-200 bg-green-50 text-slate-900 dark:border-green-900 dark:bg-green-950/50 [&_svg]:text-success',
     icon: <CircleCheck className="h-5 w-5" />,
   },
   warning: {
-    box: 'border-amber-200 bg-amber-50 text-slate-900 [&_svg]:text-warning',
+    box: 'border-amber-200 bg-amber-50 text-slate-900 dark:border-amber-900 dark:bg-amber-950/50 [&_svg]:text-warning',
     icon: <TriangleAlert className="h-5 w-5" />,
   },
   danger: {
-    box: 'border-red-200 bg-red-50 text-slate-900 [&_svg]:text-danger',
+    box: 'border-red-200 bg-red-50 text-slate-900 dark:border-red-900 dark:bg-red-950/50 [&_svg]:text-danger',
     icon: <CircleAlert className="h-5 w-5" />,
   },
 }
@@ -176,7 +176,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center rounded-lg bg-slate-50 px-6 py-12 text-center">
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-white text-slate-600 ring-1 ring-slate-200">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-background text-slate-600 ring-1 ring-slate-200">
         {icon}
       </div>
       <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
@@ -194,7 +194,7 @@ export function Breadcrumbs({ items }: { items: { label: string; to?: string }[]
           <li key={`${item.label}-${index}`} className="flex items-center gap-1">
             {index > 0 && <ChevronRight aria-hidden className="h-3.5 w-3.5" />}
             {item.to ? (
-              <Link to={item.to} className="rounded underline-offset-4 hover:text-brand-800 hover:underline">
+              <Link to={item.to} className="rounded underline-offset-4 hover:text-link hover:underline">
                 {item.label}
               </Link>
             ) : (
@@ -247,7 +247,7 @@ export function PageHeader({
 const METER_COLORS = {
   success: 'bg-success',
   warning: 'bg-warning',
-  danger: 'bg-danger',
+  danger: 'bg-danger-fill',
 }
 
 export function Meter({

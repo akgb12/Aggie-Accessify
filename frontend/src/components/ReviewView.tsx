@@ -132,6 +132,7 @@ export default function ReviewView({ run, review, projectName, workspace, files,
           run={run}
           projectName={projectName}
           renderEngine={review.render_engine}
+          layoutReview={review.layout_review ?? null}
           outputs={review.outputs}
           updatingOutputs={review.refreshing === true}
           attentionCount={attentionCount}
@@ -193,7 +194,7 @@ export default function ReviewView({ run, review, projectName, workspace, files,
                     <button
                       type="button"
                       onClick={() => setHistory(true)}
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 font-semibold underline underline-offset-4 hover:bg-white/60"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 font-semibold underline underline-offset-4 hover:bg-background/60"
                     >
                       <History aria-hidden className="h-4 w-4" />
                       Version history
@@ -202,7 +203,7 @@ export default function ReviewView({ run, review, projectName, workspace, files,
                       type="button"
                       onClick={() => setNoticeOpen(false)}
                       aria-label="Dismiss"
-                      className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-white/60"
+                      className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-background/60"
                     >
                       <X aria-hidden className="h-4 w-4" />
                     </button>
