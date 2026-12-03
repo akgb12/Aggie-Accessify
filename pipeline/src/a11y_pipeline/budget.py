@@ -1,6 +1,7 @@
 import json
 import math
 from dataclasses import dataclass
+from threading import Lock
 
 from a11y_pipeline.models.client import ModelClient, ModelRequest, ModelResponse
 from a11y_pipeline.models.pricing import ModelPricing
@@ -61,14 +62,27 @@ class BudgetedModelClient:
         self.client = client
         self.budget = budget
         self.pricing = pricing
+        # Calls may run at the same time: each holds its estimate until it is billed, so
+        # calls in flight together can never pass the cap
+        self._lock = Lock()
+        self._reserved_usd = 0.0
 
     def complete_structured(self, request: ModelRequest) -> ModelResponse:
         # Check the estimate and record the actual call cost
-        estimated_cost = self.budget.check(request, self.pricing)
+        with self._lock:
+            estimated_cost = self.budget.estimate(request, self.pricing)
+            reserved = Budget(self.budget.cap_usd, self.budget.spent_usd + self._reserved_usd)
+            reserved.check(request, self.pricing)
+            self._reserved_usd += estimated_cost
         try:
             response = self.client.complete_structured(request)
         except Exception:
-            self.budget.record(estimated_cost)
+            self._bill(estimated_cost, estimated_cost)
             raise
-        self.budget.record(response.cost_usd)
+        self._bill(estimated_cost, response.cost_usd)
         return response
+
+    def _bill(self, estimated_cost: float, actual_cost: float) -> None:
+        with self._lock:
+            self._reserved_usd -= estimated_cost
+            self.budget.record(actual_cost)

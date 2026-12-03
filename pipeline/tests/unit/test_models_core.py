@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
+
 import pytest
 from pydantic import BaseModel, ValidationError
 
@@ -179,3 +182,39 @@ def test_budget_accumulates_actual_cost() -> None:
     wrapped.complete_structured(make_request(max_tokens=10))
 
     assert budget.spent_usd == 0.25
+
+
+def test_budget_holds_calls_in_flight_together_under_the_cap() -> None:
+    # Calls running at once each hold their estimate, so they cannot pass the cap together
+    inside = Barrier(4, timeout=5)
+    release = Event()
+
+    class SlowClient:
+        def complete_structured(self, request: ModelRequest):
+            # Stay in flight until the test has tried more calls
+            inside.wait()
+            release.wait(timeout=5)
+            response = FakeModelClient(
+                scripts={request.element_id: [{"alt_text": "A diagram"}]}
+            ).complete_structured(request)
+            return response.model_copy(update={"cost_usd": 0.0})
+
+    pricing = ModelPricing(input_usd_per_mtok=1000.0, output_usd_per_mtok=1000.0)
+    request = make_request(max_tokens=100)
+    estimate = Budget(cap_usd=1.0).estimate(request, pricing)
+    budget = Budget(cap_usd=estimate * 3.5)
+    wrapped = BudgetedModelClient(SlowClient(), budget, pricing)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        in_flight = [pool.submit(wrapped.complete_structured, request) for _ in range(3)]
+        inside.wait()
+        with pytest.raises(BudgetExceeded, match="would exceed"):
+            wrapped.complete_structured(request)
+        release.set()
+        for call in in_flight:
+            call.result()
+
+    # Billed at their actual cost, nothing, so the whole cap is free again
+    assert budget.spent_usd == 0.0
+    wrapped.client = FakeModelClient(scripts={request.element_id: [{"alt_text": "A diagram"}]})
+    wrapped.complete_structured(request)
