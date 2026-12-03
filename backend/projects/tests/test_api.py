@@ -342,10 +342,17 @@ def test_medium_run_review_and_artifact_downloads(client: Client) -> None:
     assert figure["history"]
     assert "visible_pages" in figure
     first_page = review_data["pages"][0]
-    assert first_page["thumb_url"].endswith(".png")
-    assert "/artifact/thumbs/" in first_page["thumb_url"]
+    thumb_path, version = first_page["thumb_url"].split("?v=")
+    assert thumb_path.endswith(".png")
+    assert "/artifact/thumbs/" in thumb_path
     thumb = client.get(first_page["thumb_url"])
     assert thumb.status_code == 200
+    # At its current address the browser keeps it; at any other it asks again
+    assert "immutable" in thumb["Cache-Control"]
+    assert "immutable" not in client.get(thumb_path).get("Cache-Control", "")
+    assert "immutable" not in client.get(f"{thumb_path}?v={int(version) + 1}").get(
+        "Cache-Control", ""
+    )
     texts = [element["text"] for element in review_data["elements"] if element["text"]]
     assert "Course Logistics" in texts
 
