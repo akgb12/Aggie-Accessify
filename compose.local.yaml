@@ -10,6 +10,7 @@ x-local: &local
   AWS_STORAGE_BUCKET_NAME: honors-thesis
   AWS_S3_ENDPOINT_URL: http://storage:8333
   MODEL_PROVIDER: fake
+  MODEL_CONCURRENCY: "4"
   CORS_ALLOWED_ORIGINS: http://localhost:8080
   # Named without a value: taken from your development .env
   AWS_ACCESS_KEY_ID:
