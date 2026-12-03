@@ -80,8 +80,9 @@ export function artifactUrl(runId: string, relativePath: string): string {
 }
 
 // Page image URLs from the backend are absolute paths such as /api/runs/<id>/artifact/pages/...
+// A deployed app calls its own /api, so the base may be a path on this site rather than a URL.
 export function absoluteUrl(path: string): string {
-  const origin = new URL(BASE_URL).origin
+  const origin = new URL(BASE_URL, window.location.origin).origin
   return path.startsWith('http') ? path : `${origin}${path}`
 }
 
