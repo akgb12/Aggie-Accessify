@@ -9,7 +9,7 @@
 | API | Django and gunicorn on the server | `Dockerfile` target `app` |
 | Task worker | `db_worker` on the server, same image as the API | `Dockerfile` target `app` |
 | Files | SeaweedFS (S3) on the server's disk | `compose.yaml` service `storage` |
-| Database | Supabase Postgres, through `DATABASE_URL` | none |
+| Database | Postgres 17 on the server, backed up daily | `compose.yaml` services `db` and `db-backup` |
 
 `compose.yaml` describes the server. Every program the pipeline runs (TeX, LibreOffice,
 Poppler, Tesseract) is listed once, in `infra/docker/apt-packages.txt`.
@@ -63,6 +63,7 @@ It always uses the fake model and never reads a secret.
       with the release.
    4. On the server, `infra/deploy/deploy.sh` does the following:
       - pulls the images;
+      - backs up the database;
       - applies database migrations;
       - restarts the services. The worker first finishes any run it is on, with up to 30
         minutes' grace;
@@ -101,7 +102,7 @@ CI) and the summary says that deployment isn't configured yet. Nothing is deploy
 | Secret | `CLOUDFLARE_API_TOKEN` | `production` | A token allowed only to edit Workers (the "Edit Cloudflare Workers" template, no zones) |
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | `production` | The Cloudflare account id |
 
-The model's API key and the database address never go to GitHub. They live only in
+The model's API key and the database password never go to GitHub. They live only in
 `production.env` on the server.
 
 ## What the server needs
@@ -115,3 +116,24 @@ The model's API key and the database address never go to GitHub. They live only 
 
 `.deploy/current` and `.deploy/previous` on the server name the live release and the one
 before it.
+
+## The database and its backups
+
+The `db` container keeps its data in the `db-data` volume and answers only to the other
+containers. `db-backup` copies it into the `db-backups` volume once a day and keeps the newest
+seven copies; each deploy adds one more before it changes the database. The copies are on the
+same disk as the database, so they guard against mistakes, not against losing the server.
+
+To restore a copy, from the repository root on the server (this replaces what the database
+holds now):
+
+```bash
+docker compose --env-file production.env exec db-backup ls /backups
+docker compose --env-file production.env stop api worker
+docker compose --env-file production.env exec db-backup sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --clean --if-exists -d accessify /backups/<copy>.dump'
+docker compose --env-file production.env start api worker
+```
+
+`DATABASE_URL` can point at any other Postgres instead, such as a Supabase project through its
+session pooler with `?sslmode=require`. The `db` container then runs unused.

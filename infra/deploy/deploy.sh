@@ -2,9 +2,9 @@
 # Puts one release live on the server. The Deploy workflow runs it over SSH, from the repository
 # checkout on the server, after checking out the release's tag:
 #   bash infra/deploy/deploy.sh <tag> <image base, e.g. ghcr.io/owner/repo>
-# It pulls that release's images, updates the database, restarts the services (the worker first
-# finishes any run it is on) and checks the API answers. If it does not, the previous release
-# goes back up and the script fails, so the workflow shows red.
+# It pulls that release's images, backs up and updates the database, restarts the services (the
+# worker first finishes any run it is on) and checks the API answers. If it does not, the
+# previous release goes back up and the script fails, so the workflow shows red.
 set -euo pipefail
 
 # Everything runs from main(), which bash reads whole before starting, so a checkout that
@@ -25,7 +25,9 @@ main() {
   echo "Deploying $tag (live now: ${previous:-nothing})"
   use_release "$image_base" "$tag"
   compose pull --quiet
-  compose up -d storage
+  compose up -d --wait storage db
+  # A copy of the database from before this release changes it
+  compose run --rm --no-deps db-backup once
   compose run --rm --no-deps api python backend/manage.py migrate --noinput
   compose run --rm --no-deps api python backend/manage.py ensure_bucket
   # Waits for the old worker to finish its run (up to the 30 minute grace in compose.yaml).

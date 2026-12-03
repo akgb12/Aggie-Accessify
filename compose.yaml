@@ -1,6 +1,6 @@
-# The deployed backend on one server: the web entrance, the API, the task worker and file storage.
-# The database is not here; DATABASE_URL points at it. Settings come from production.env
-# (copy production.env.example). On the server the deploy script runs, from the repository root:
+# The deployed backend on one server: the web entrance, the API, the task worker, file storage
+# and the database with its daily backups. Settings come from production.env (copy
+# production.env.example). On the server the deploy script runs, from the repository root:
 #   docker compose --env-file production.env up -d
 # For a full local run with its own database, add compose.local.yaml (see infra/README.md).
 
@@ -22,6 +22,8 @@ x-app: &app
   depends_on:
     storage:
       condition: service_started
+    db:
+      condition: service_healthy
 
 services:
   web:
@@ -79,9 +81,54 @@ services:
       - ./infra/docker/storage-start.sh:/start.sh:ro
       - storage-data:/data
 
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # Sized for a small server, beside the app: a few hundred MB of memory
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - max_connections=40
+    # Reachable only from these containers. The password comes by name from production.env.
+    environment:
+      - POSTGRES_USER=accessify
+      - POSTGRES_DB=accessify
+      - POSTGRES_PASSWORD
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "accessify", "-d", "accessify"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  db-backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      - PGHOST=db
+      - PGUSER=accessify
+      - PGDATABASE=accessify
+      - POSTGRES_PASSWORD
+    volumes:
+      - ./infra/docker/db-backup.sh:/backup.sh:ro
+      - db-backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   app-cache:
   app-runs:
   caddy-data:
   caddy-config:
   storage-data:
+  db-data:
+  db-backups:
