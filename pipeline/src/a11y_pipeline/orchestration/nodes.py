@@ -1,4 +1,7 @@
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from threading import Event
 
 from a11y_pipeline.adapters import adapter_name_for, get_adapter
 from a11y_pipeline.adapters.pdf import formula_inputs
@@ -37,7 +40,7 @@ from a11y_pipeline.orchestration.selection import accepts_candidate, select_best
 from a11y_pipeline.orchestration.state import RunState
 from a11y_pipeline.orchestration.stopping import StopContext, decide_stop
 from a11y_pipeline.render.crop import crop_pdf_bbox
-from a11y_pipeline.routing.router import route
+from a11y_pipeline.routing.router import RoutedTask, route
 from a11y_pipeline.runs.known_descriptions import (
     EARLIER_DESCRIPTION,
     restore_known_descriptions,
@@ -315,87 +318,97 @@ def route_node(state: RunState) -> dict[str, object]:
 
 
 def run_capabilities_node(state: RunState) -> dict[str, object]:
-    # Run fixed or model figure descriptions
+    # Run fixed or model figure descriptions; the model work for different figures runs at the
+    # same time, up to MODEL_CONCURRENCY at once, and its results are kept in task order
     if state.model_client is None and state.routed_tasks:
         raise ValueError("model_client is required for capability work")
+    base_ir = state.base_ir
+    earlier = set(_earlier_figures(base_ir)) if base_ir is not None else set()
+    steps: list[_Step] = []
+    # A formula repeated on later pages, as each step of a slide redraws it, is read once
+    formula_keys: set[str] = set()
+    for routed in state.routed_tasks:
+        element_id = routed.task.element_id
+        if state.current_round == 0 and element_id == state.seed_weak_element_id:
+            steps.append(_Step(element_id, settled=_seed_weak_result(state, element_id)))
+            continue
+        capability_input = state.figure_inputs.get(element_id)
+        if capability_input is None:
+            missing = _missing_input_result(state, element_id)
+            steps.append(_Step(element_id, settled=missing, input_missing=True))
+            continue
+        # A figure retried from an earlier run's description is shown it and its problems, as
+        # a repair would be
+        if state.current_round > 0 or element_id in earlier:
+            capability_input = _with_repair_feedback(state, capability_input)
+        formula_key = None
+        if routed.task.capability == "formula_description":
+            formula_key = _formula_key(capability_input)
+            if formula_key in formula_keys:
+                steps.append(_Step(element_id, repeats=formula_key))
+                continue
+            formula_keys.add(formula_key)
+        steps.append(_Step(element_id, work=_Work(routed, capability_input, formula_key)))
+
+    stop = Event()
+
+    def run(step: _Step) -> _Outcome | None:
+        if step.work is None:
+            return None
+        if stop.is_set():
+            return _Outcome(skipped=True)
+        outcome = _figure_work(state, base_ir, step.work)
+        if outcome.budget_exceeded:
+            stop.set()
+        return outcome
+
+    workers = max(1, state.config.model_concurrency)
+    if workers == 1 or sum(step.work is not None for step in steps) < 2:
+        outcomes = [run(step) for step in steps]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            outcomes = list(pool.map(run, steps))
+
+    # Gather in task order. As when the tasks ran one by one, nothing after the task that met
+    # the budget is kept, except model answers already paid for.
     results: list[CapabilityResult] = []
     issues = list(state.issues)
     budget_exhausted = state.budget_exhausted
     figure_inputs = dict(state.figure_inputs)
-    base_ir = state.base_ir
-    # A formula repeated on later pages, as each step of a slide redraws it, is read once
     formulas_read: dict[str, CapabilityResult] = {}
-    for routed in state.routed_tasks:
-        element_id = routed.task.element_id
-        if state.current_round == 0 and element_id == state.seed_weak_element_id:
-            results.append(_seed_weak_result(state, element_id))
-            continue
-        capability_input = state.figure_inputs.get(element_id)
-        # A figure retried from an earlier run's description is shown it and its problems, as
-        # a repair would be
-        retried = base_ir is not None and element_id in _earlier_figures(base_ir)
-        if capability_input is not None and (state.current_round > 0 or retried):
-            capability_input = _with_repair_feedback(state, capability_input)
-        if capability_input is None:
-            results.append(_missing_input_result(state, element_id))
-            issues.append(
-                Issue(
-                    element_id=element_id,
-                    code="capability_input_missing",
-                    severity="error",
-                    message="Figure capability input is unavailable",
-                )
-            )
-            continue
-        if routed.task.capability == "figure_description" and state.current_round == 0:
-            try:
-                transcribed = _transcribe_picture(state, capability_input)
-            except BudgetExceeded:
-                budget_exhausted = True
-                break
-            if transcribed is not None:
-                capability_input = capability_input.model_copy(
-                    update={
-                        "image_text": transcribed,
-                        "rendered_text": [*capability_input.rendered_text, *transcribed],
-                    }
-                )
-                figure_inputs[element_id] = capability_input
-                base_ir = _text_now_checkable(base_ir, element_id)
-        formula_key = None
-        if routed.task.capability == "formula_description":
-            formula_key = _formula_key(capability_input)
-            earlier = formulas_read.get(formula_key)
-            if earlier is not None:
-                results.append(_reused_result(earlier, element_id))
+    stopped = False
+    for step, outcome in zip(steps, outcomes, strict=True):
+        if outcome is None:
+            if stopped:
                 continue
-        capability = routed.capability(
-            state.model_client,
-            model=state.config.generator_model,
-            max_tokens=state.config.model_max_output_tokens,
-        )
-        try:
-            result = capability.run(
-                capability_input,
-                run_id=state.run_id,
-                round_number=state.current_round,
-            )
-        except BudgetExceeded:
-            budget_exhausted = True
-            break
-        results.append(_append_history_patch(state, result, element_id))
-        if formula_key is not None:
-            formulas_read[formula_key] = result
-        if routed.task.capability == "figure_description":
-            try:
-                confirmed = _confirm_quotes(state, base_ir, capability_input, result)
-            except BudgetExceeded:
-                budget_exhausted = True
-                break
-            if confirmed:
-                figure_inputs[element_id] = capability_input.model_copy(
-                    update={"rendered_text": [*capability_input.rendered_text, *confirmed]}
+            if step.repeats is not None:
+                if step.repeats in formulas_read:
+                    results.append(_reused_result(formulas_read[step.repeats], step.element_id))
+                continue
+            results.append(step.settled)
+            if step.input_missing:
+                issues.append(
+                    Issue(
+                        element_id=step.element_id,
+                        code="capability_input_missing",
+                        severity="error",
+                        message="Figure capability input is unavailable",
+                    )
                 )
+            continue
+        if outcome.skipped:
+            continue
+        if outcome.figure_input is not None:
+            figure_inputs[step.element_id] = outcome.figure_input
+        if outcome.transcribed:
+            base_ir = _text_now_checkable(base_ir, step.element_id)
+        if outcome.result is not None:
+            results.append(_append_history_patch(state, outcome.result, step.element_id))
+            if step.work is not None and step.work.formula_key is not None:
+                formulas_read[step.work.formula_key] = outcome.result
+        if outcome.budget_exceeded:
+            budget_exhausted = True
+            stopped = True
     budget_spent = state.budget_spent
     if state.budget_controller is not None:
         budget_spent = state.budget_controller.spent_usd
@@ -407,6 +420,83 @@ def run_capabilities_node(state: RunState) -> dict[str, object]:
         "figure_inputs": figure_inputs,
         "base_ir": base_ir,
     }
+
+
+@dataclass
+class _Work:
+    routed: RoutedTask
+    capability_input: FigureDescriptionInput
+    formula_key: str | None
+
+
+@dataclass
+class _Step:
+    # One routed task: settled without the model, a repeat of a formula read earlier in the
+    # list, or model work
+    element_id: str
+    settled: CapabilityResult | None = None
+    input_missing: bool = False
+    repeats: str | None = None
+    work: _Work | None = None
+
+
+@dataclass
+class _Outcome:
+    result: CapabilityResult | None = None
+    # The figure's input with what the work learned: the text drawn in it, confirmed quotes
+    figure_input: FigureDescriptionInput | None = None
+    transcribed: bool = False
+    budget_exceeded: bool = False
+    skipped: bool = False
+
+
+def _figure_work(state: RunState, base_ir: DocumentIR | None, work: _Work) -> _Outcome:
+    # The model work for one figure: transcribe a picture's text, describe it, then check its
+    # quotes. Each step needs the one before, so they run in turn.
+    element_id = work.capability_input.element_id
+    capability_input = work.capability_input
+    outcome = _Outcome()
+    if work.routed.task.capability == "figure_description" and state.current_round == 0:
+        try:
+            transcribed = _transcribe_picture(state, capability_input)
+        except BudgetExceeded:
+            outcome.budget_exceeded = True
+            return outcome
+        if transcribed is not None:
+            capability_input = capability_input.model_copy(
+                update={
+                    "image_text": transcribed,
+                    "rendered_text": [*capability_input.rendered_text, *transcribed],
+                }
+            )
+            outcome.figure_input = capability_input
+            outcome.transcribed = True
+            base_ir = _text_now_checkable(base_ir, element_id)
+    capability = work.routed.capability(
+        state.model_client,
+        model=state.config.generator_model,
+        max_tokens=state.config.model_max_output_tokens,
+    )
+    try:
+        outcome.result = capability.run(
+            capability_input,
+            run_id=state.run_id,
+            round_number=state.current_round,
+        )
+    except BudgetExceeded:
+        outcome.budget_exceeded = True
+        return outcome
+    if work.routed.task.capability == "figure_description":
+        try:
+            confirmed = _confirm_quotes(state, base_ir, capability_input, outcome.result)
+        except BudgetExceeded:
+            outcome.budget_exceeded = True
+            return outcome
+        if confirmed:
+            outcome.figure_input = capability_input.model_copy(
+                update={"rendered_text": [*capability_input.rendered_text, *confirmed]}
+            )
+    return outcome
 
 
 def _formula_key(capability_input: FigureDescriptionInput) -> str:
