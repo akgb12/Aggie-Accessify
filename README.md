@@ -114,3 +114,8 @@ not need SeaweedFS running.
 Real Anthropic runs require `MODEL_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, and positive
 `MODEL_INPUT_USD_PER_MTOK` and `MODEL_OUTPUT_USD_PER_MTOK` values in `.env`. The local test
 suite and development workflow use only the fake provider.
+
+## Containers, CI and deployment
+
+The deployed app runs in Docker: see `infra/README.md` for running that setup locally, what CI
+checks on every push, and how publishing a GitHub release deploys it.

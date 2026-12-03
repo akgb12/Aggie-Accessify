@@ -1,0 +1,118 @@
+# Containers, CI and deployment
+
+## What runs where
+
+| Part | Where | Built from |
+|---|---|---|
+| Frontend | Cloudflare Pages, with `frontend/functions/api` passing `/api` to the server | `frontend/` |
+| Web entrance (HTTPS) | Caddy on the server | `Dockerfile` target `web` |
+| API | Django and gunicorn on the server | `Dockerfile` target `app` |
+| Task worker | `db_worker` on the server, same image as the API | `Dockerfile` target `app` |
+| Files | SeaweedFS (S3) on the server's disk | `compose.yaml` service `storage` |
+| Database | Supabase Postgres, through `DATABASE_URL` | none |
+
+`compose.yaml` describes the server. Every program the pipeline runs (TeX, LibreOffice,
+Poppler, Tesseract) is listed once, in `infra/docker/apt-packages.txt`.
+
+## Running the deployed setup locally
+
+With Docker running, from the repository root:
+
+```bash
+docker compose -f compose.yaml -f compose.local.yaml build
+docker compose -f compose.yaml -f compose.local.yaml up -d db storage
+docker compose -f compose.yaml -f compose.local.yaml run --rm --no-deps api python backend/manage.py migrate
+docker compose -f compose.yaml -f compose.local.yaml run --rm --no-deps api python backend/manage.py ensure_bucket
+docker compose -f compose.yaml -f compose.local.yaml up -d
+```
+
+Open http://localhost:8080. It uses the fake model and its own database. `down -v` removes it
+and its data.
+
+To run the tests the way CI does, inside the image:
+
+```bash
+docker build --target test -t accessify-test .
+docker network create accessify-test
+docker run -d --rm --name db --network accessify-test -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=honors_thesis postgres:18-alpine
+docker run --rm --network accessify-test -v "$PWD/infra/ci:/ci:ro" accessify-test sh /ci/run-tests.sh db
+```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push to any branch, and on pull requests from forks.
+It checks:
+
+- **Python lint:** Ruff lint and format.
+- **Frontend:** oxlint, Vitest and a production build.
+- **Pipeline and backend tests:** every Python test, plus Django's checks and a missing-migrations
+  check, inside the `test` image against Postgres.
+- **Deployment images:** that the `app` and `web` images build.
+
+It always uses the fake model and never reads a secret.
+
+## Releasing
+
+1. Merge into `main`.
+2. On GitHub, open **Releases**, then **Draft a new release**. Create a tag such as `v0.1.0`
+   with **main** as the target, then publish it.
+3. `.github/workflows/deploy.yml` then runs these steps in order:
+   1. It checks that the tag is on `main`. If it isn't, it deploys nothing.
+   2. It runs CI again on that exact commit.
+   3. It builds the images and pushes them to `ghcr.io/<owner>/<repo>-app` and `-web`, tagged
+      with the release.
+   4. On the server, `infra/deploy/deploy.sh` does the following:
+      - pulls the images;
+      - applies database migrations;
+      - restarts the services. The worker first finishes any run it is on, with up to 30
+        minutes' grace;
+      - checks `/api/health`. If that check fails, the previous release goes back up and the
+        deploy fails.
+   5. It publishes the frontend to Cloudflare Pages.
+   6. It checks that `<site>/api/health` answers through Cloudflare.
+
+**Rolling back:** open **Actions**, then **Deploy**, then **Run workflow**, and enter an older
+tag. Database migrations are not undone, so a rollback across a migration needs care.
+
+Until the repository variable `DEPLOY_ENABLED` is `true`, a release is checked (tag on main,
+CI) and the summary says that deployment isn't configured yet. Nothing is deployed.
+
+## One-time GitHub setup
+
+- **Protect `main`:** in Settings, Rules, add a ruleset for `main`. It should require a pull
+  request and require the four CI checks to pass:
+  - Python lint
+  - Frontend lint, tests and build
+  - Pipeline and backend tests
+  - Deployment images build
+- **Environment:** in Settings, Environments, add an environment named `production`. It holds
+  the variables and secrets below. Optionally, add yourself as a required reviewer so that
+  each deploy waits for your click.
+
+| Kind | Name | Where | What |
+|---|---|---|---|
+| Variable | `DEPLOY_ENABLED` | Repository | `true` once the server and Pages exist |
+| Variable | `SERVER_HOST` | `production` | The server's DNS name |
+| Variable | `SERVER_USER` | `production` | The deploy user on the server (in the `docker` group) |
+| Variable | `SERVER_APP_DIR` | `production` | Optional; the checkout on the server, default `/opt/accessify` |
+| Variable | `SITE_URL` | `production` | The Cloudflare Pages address people open |
+| Variable | `CLOUDFLARE_PAGES_PROJECT` | `production` | The Pages project name |
+| Secret | `SERVER_SSH_KEY` | `production` | Private key of a key pair used only for deploys |
+| Secret | `SERVER_SSH_KNOWN_HOSTS` | `production` | The server's host key line (`ssh-keyscan <host>`) |
+| Secret | `CLOUDFLARE_API_TOKEN` | `production` | A token allowed only to edit Cloudflare Pages |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | `production` | The Cloudflare account id |
+
+The model's API key and the database address never go to GitHub. They live only in
+`production.env` on the server.
+
+## What the server needs
+
+- Docker Engine with the compose plugin.
+- A deploy user in the `docker` group.
+- This repository cloned at `/opt/accessify`, owned by the deploy user.
+- `production.env` in that folder, made from `production.env.example`, with `chmod 600`.
+- Ports 80 and 443 open, so that Caddy can get its certificate and serve HTTPS.
+- In the Pages project, the variable `BACKEND_ORIGIN` set to `https://<server DNS name>`.
+
+`.deploy/current` and `.deploy/previous` on the server name the live release and the one
+before it.
