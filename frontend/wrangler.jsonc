@@ -2,7 +2,8 @@
 // /api, passing it to the backend server. Deployed by .github/workflows/deploy.yml.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "aggie-accessify",
+  // The site's address is <name>.<account subdomain>.workers.dev
+  "name": "app",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-29",
   "assets": {
