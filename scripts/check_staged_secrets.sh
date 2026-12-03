@@ -30,7 +30,10 @@ fi
 while IFS= read -r f; do
   case "$f" in
     *.env.example|*.ini|*.cfg|*.toml|*.yaml|*.yml|*.json)
-      if git diff --cached -U0 -- "$f" | grep -E '^\+[^+]' | grep -qE '^\+[[:space:]]*"?[A-Z0-9_]*(API_KEY|SECRET|SECRET_KEY|TOKEN|PASSWORD|AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID)"?[[:space:]]*[=:][[:space:]]*"?[^"[:space:]]+'; then
+      # A value that is only a GitHub Actions secret reference (${{ secrets.NAME }}) holds nothing
+      if git diff --cached -U0 -- "$f" | grep -E '^\+[^+]' \
+        | grep -vE '[=:][[:space:]]*"?\$\{\{[[:space:]]*secrets\.[A-Za-z0-9_]+[[:space:]]*\}\}"?[[:space:]]*$' \
+        | grep -qE '^\+[[:space:]]*"?[A-Z0-9_]*(API_KEY|SECRET|SECRET_KEY|TOKEN|PASSWORD|AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID)"?[[:space:]]*[=:][[:space:]]*"?[^"[:space:]]+'; then
         echo "BLOCKED: $f assigns a value to a secret-named variable"; fail=1
       fi ;;
   esac

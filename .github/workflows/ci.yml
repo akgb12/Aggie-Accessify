@@ -1,0 +1,134 @@
+# Checks every push to any branch, so a pull request shows its branch's results and main only
+# takes code that passes. The release workflow runs it again on the exact commit it deploys.
+# There is no pull_request trigger: it would add a skipped copy of each check, and GitHub
+# counts a skipped check as passing a required one.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit, branch or tag to check
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to the same branch replaces a check still running; a release's check is never cut short
+  group: ci-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  UV_VERSION: "0.12.23"
+  NODE_VERSION: "22"
+
+jobs:
+  python-lint:
+    name: Python lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+      - run: uv sync --frozen --only-dev
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+
+  frontend:
+    name: Frontend lint, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_API_BASE_URL: /api
+
+  python-tests:
+    name: Pipeline and backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: honors_thesis
+          # A throwaway database reachable only from this job, so it needs no password
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The tests run inside the app image, with the same TeX, LibreOffice and Poppler as the server
+      - name: Build the test image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: test
+          tags: accessify-test:ci
+          load: true
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+      - name: Run the tests and Django's checks
+        run: >-
+          docker run --rm
+          --network "${{ job.services.postgres.network }}"
+          -v "$PWD/infra/ci:/ci:ro"
+          accessify-test:ci sh /ci/run-tests.sh postgres
+
+  images:
+    name: Deployment images build
+    # After the tests, whose image build leaves the app's layers in the cache
+    needs: python-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the app image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: app
+          cache-from: type=gha,scope=app
+      - name: Build the web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: web
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max

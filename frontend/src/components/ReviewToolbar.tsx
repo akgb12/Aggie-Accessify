@@ -2,6 +2,7 @@ import {
   CircleCheck,
   Download,
   FileArchive,
+  FileCode2,
   FileDiff,
   FileText,
   Info,
@@ -26,6 +27,8 @@ function outputIcon(path: string) {
     case 'pdf':
     case 'report':
       return <FileText aria-hidden className={className} />
+    case 'page':
+      return <FileCode2 aria-hidden className={className} />
     case 'changes':
       return <FileDiff aria-hidden className={className} />
     case 'archive':

@@ -98,11 +98,37 @@ def compile_and_map_node(state: RunState) -> dict[str, object]:
     )
     return {
         "base_ir": prepared.ir,
-        "figure_inputs": _with_earlier_quotes(prepared.ir, prepared.figure_inputs),
+        "figure_inputs": _with_material(
+            prepared.ir, _with_earlier_quotes(prepared.ir, prepared.figure_inputs)
+        ),
         "original_pdf": prepared.original_pdf,
         "marked_pdf": prepared.marked_pdf,
         "issues": list(prepared.ir.issues),
     }
+
+
+# Formats that are slides throughout; a PDF is slides only when its pages are
+SLIDE_FORMATS = {"tex-beamer", "pptx"}
+
+
+def _with_material(
+    document: DocumentIR, figure_inputs: dict[str, FigureDescriptionInput]
+) -> dict[str, FigureDescriptionInput]:
+    # Each figure is described as being on a slide or in a document, from the part it is in
+    kinds = {
+        element_id: container.kind
+        for container in document.containers
+        for element_id in container.element_ids
+    }
+    by_id = {container.id: container.kind for container in document.containers}
+    updated = {}
+    for element_id, capability_input in figure_inputs.items():
+        kind = kinds.get(element_id) or by_id.get(element_id.split("/", 1)[0], "")
+        slides = document.source_format in SLIDE_FORMATS or kind == "slide"
+        updated[element_id] = capability_input.model_copy(
+            update={"material": "slides" if slides else "document"}
+        )
+    return updated
 
 
 def _with_earlier_quotes(
@@ -461,7 +487,9 @@ def _confirm_quotes(
     if unseen:
         checker = QuoteCheckCapability(state.model_client, model=state.config.generator_model)
         image = capability_input.image_png
-        confirmed += checker.written(capability_input.element_id, image, unseen)
+        confirmed += checker.written(
+            capability_input.element_id, image, unseen, capability_input.material
+        )
     return confirmed
 
 
@@ -548,10 +576,11 @@ def _keep_better_descriptions(
 
 
 def _floors(state: RunState) -> tuple[float, float]:
-    # The A floor depends on the source format; F is shared. Word, PDF, Markdown and plain text
-    # use the Office floor, which like PowerPoint's is still provisional: their figures have no
-    # source to check a description against, so a described figure can score lower than LaTeX's
-    office = state.adapter_name in {"pptx", "docx", "pdf", "markdown", "text"}
+    # The A floor depends on the source format; F is shared. Word, PDF, Markdown, plain text
+    # and web pages use the Office floor, which like PowerPoint's is still provisional: their
+    # figures have no source to check a description against, so a described figure can score
+    # lower than LaTeX's
+    office = state.adapter_name in {"pptx", "docx", "pdf", "markdown", "text", "html"}
     floor_a = state.config.floor_a_pptx if office else state.config.floor_a
     return floor_a, state.config.floor_f
 
@@ -626,6 +655,7 @@ def _judge_figures(
                     alt_text=alt,
                     extended_description=extended,
                     slide_title=capability_input.slide_title,
+                    material=capability_input.material,
                 )
             )
         except BudgetExceeded:

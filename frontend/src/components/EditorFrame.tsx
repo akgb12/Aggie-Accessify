@@ -17,7 +17,7 @@ export default function EditorFrame({
       {toolbar}
       <div className="flex min-h-0 flex-1">
         {left && (
-          <aside aria-label="Project files and slides" className="w-72 shrink-0 border-r border-slate-200">
+          <aside aria-label="Project files and contents" className="w-72 shrink-0 border-r border-slate-200">
             {left}
           </aside>
         )}

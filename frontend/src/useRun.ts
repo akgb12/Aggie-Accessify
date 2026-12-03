@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { errorMessage } from './errors'
+import { withPartKinds } from './format'
 import { isFinished } from './status'
 import type { Review, Run } from './types'
 
@@ -32,7 +33,8 @@ export function useRun(runId: string | null, onFinished?: () => void): RunState 
       try {
         const run = await api.getRun(runId as string)
         if (cancelled) return
-        const review = run.status === 'succeeded' ? await api.getReview(run.id) : null
+        const loaded = run.status === 'succeeded' ? await api.getReview(run.id) : null
+        const review = loaded ? withPartKinds(loaded) : null
         if (cancelled) return
         setState({ runId, run, review, error: null })
         // An older run being brought up to date is followed until its new downloads are in

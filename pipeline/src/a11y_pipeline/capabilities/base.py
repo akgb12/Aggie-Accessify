@@ -27,6 +27,9 @@ class FigureDescriptionInput(BaseModel):
     # A Word document's outline step: lines that may be headings, existing headings, and words
     # marked as another language, each with its id
     outline: dict[str, Any] = {}
+    # Whether the figure is on a slide or in a document (pages, sections of notes or a web
+    # page); slide_title is then the heading of the section it is in
+    material: Literal["slides", "document"] = "slides"
 
 
 class FigureDescriptionOutput(BaseModel):
@@ -82,6 +85,7 @@ class FigureJudgeInput(BaseModel):
     alt_text: str
     extended_description: str | None = None
     slide_title: str | None = None
+    material: Literal["slides", "document"] = "slides"
 
 
 class FigureJudgeOutput(BaseModel):

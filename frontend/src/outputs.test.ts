@@ -10,6 +10,8 @@ describe('outputKind', () => {
     expect(outputKind('output/changes.txt')).toBe('changes')
     expect(outputKind('output/updated_project.zip')).toBe('archive')
     expect(outputKind('report.html')).toBe('report')
+    expect(outputKind('output/updated.html')).toBe('page')
+    expect(outputKind('output/updated.htm')).toBe('page')
     expect(outputKind('output/notes.txt')).toBe('other')
   })
 })

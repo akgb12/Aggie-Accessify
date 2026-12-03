@@ -54,10 +54,18 @@ export interface ProjectFile {
   versions: number
 }
 
+// A web page's text as it is now, to edit in the app
+export interface SourceText {
+  path: string
+  text: string
+  version_id: string
+  number: number
+}
+
 export interface FileVersion {
   id: string
   number: number
-  source: 'upload' | 'update' | 'restore'
+  source: 'upload' | 'update' | 'restore' | 'edit'
   created_at: string
   size: number
   current: boolean
@@ -186,6 +194,10 @@ export interface ReviewElement {
   issues: ReviewIssue[]
   // What the update did besides writing text: a header row, a heading, a decorative mark
   note?: string | null
+  // The kind of part the element is in (slide, page or section), and that part's name, such as
+  // "Slide 3 · Welcome" or the heading it comes under; filled in when loaded
+  part_kind?: string | null
+  part_name?: string | null
 }
 
 export interface ReviewContainer {
@@ -223,7 +235,7 @@ export interface LayoutReviewStats {
 export interface Review {
   run_id: string
   render_engine: string | null
-  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf' | 'markdown' | 'text'
+  source_format: 'tex-beamer' | 'pptx' | 'docx' | 'pdf' | 'markdown' | 'text' | 'html'
   outputs: ReviewOutput[]
   containers: ReviewContainer[]
   elements: ReviewElement[]

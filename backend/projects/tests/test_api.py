@@ -491,6 +491,18 @@ def test_targets_include_powerpoint_decks_but_not_office_lock_files(client: Clie
     assert result.json() == {"candidates": ["talk.pptx"]}
 
 
+@pytest.mark.django_db
+def test_targets_include_web_pages_but_not_ones_from_software(client: Client) -> None:
+    project = _create_project(client)
+    _upload(
+        client,
+        project["id"],
+        {"week1.html": b"<p>Notes</p>", "README.md": b"# About", "talk.pptx": _deck_bytes()},
+    )
+    result = client.get(f"/api/projects/{project['id']}/targets")
+    assert result.json() == {"candidates": ["talk.pptx", "week1.html"]}
+
+
 @pytest.mark.django_db(transaction=True)
 def test_powerpoint_run_returns_an_updated_deck(client: Client) -> None:
     # Upload a deck, translate it with the fake model, then review and download the result
@@ -659,3 +671,24 @@ def test_make_all_accessible_runs_every_deck_and_word_document(client: Client) -
     assert download.status_code == 200
     notes = [element["note"] for element in review["elements"] if element["note"]]
     assert any("level 1 heading" in note for note in notes)
+
+
+@pytest.mark.django_db
+def test_health_answers_without_signing_in() -> None:
+    response = Client().get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.django_db
+def test_health_reports_a_database_it_cannot_reach(monkeypatch: pytest.MonkeyPatch) -> None:
+    from django.db import connection
+    from django.db.utils import OperationalError
+
+    def unreachable():
+        raise OperationalError("connection refused")
+
+    monkeypatch.setattr(connection, "cursor", unreachable)
+    response = Client().get("/api/health")
+    assert response.status_code == 503
+    assert response.json() == {"status": "database unavailable"}

@@ -30,7 +30,7 @@ export default function StatusFilter({
                   className="h-4 w-4 accent-link"
                 />
                 <StatusSwatch status={status} size={16} />
-                <span className="flex-1 text-slate-800">{statusLabel(status)}</span>
+                <span className="flex-1 text-slate-800">{status === 'model_generated' ? 'Described or set by AI' : statusLabel(status)}</span>
                 <span className="text-sm tabular-nums text-slate-600">{count}</span>
               </label>
             </li>

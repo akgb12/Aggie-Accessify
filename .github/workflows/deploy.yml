@@ -1,0 +1,214 @@
+# Puts a release live. Publishing a GitHub release whose tag is on main deploys that tag:
+# CI runs again on it, the images are built and pushed, the server updates (database changes
+# included), then the frontend. To roll back, run this workflow by hand with an older tag.
+# Until the repository variable DEPLOY_ENABLED is "true", it checks the release and stops there.
+name: Deploy
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy (an older one rolls back)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # One deploy at a time, and none is ever cut off halfway
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22"
+  WRANGLER_VERSION: "4.170.0"
+
+jobs:
+  release:
+    name: Check the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      sha: ${{ steps.check.outputs.sha }}
+      image: ${{ steps.check.outputs.image }}
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        name: The tag must be on main
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          ENABLED: ${{ vars.DEPLOY_ENABLED }}
+        run: |
+          # The tag ends up in commands on the server, so only plain version names are taken
+          if ! [[ "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "::error::Use a plain tag such as v0.1.0, not '${TAG}'."
+            exit 1
+          fi
+          if ! sha="$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}")"; then
+            echo "::error::There is no tag named ${TAG}."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::${TAG} is not on main. Releases deploy only commits that are on main."
+            exit 1
+          fi
+          {
+            echo "tag=${TAG}"
+            echo "sha=${sha}"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}"
+            echo "enabled=${ENABLED:-false}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release ${TAG} (${sha:0:7}) is on main"
+            if [ "${ENABLED}" != "true" ]; then
+              echo "Deployment isn't configured yet (repository variable DEPLOY_ENABLED is not \"true\"), so this release is checked but not deployed. See infra/README.md."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI on the release
+    needs: release
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.release.outputs.sha }}
+
+  images:
+    name: Build and push images
+    needs: [release, ci]
+    if: needs.release.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: App image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: app
+          push: true
+          tags: ${{ needs.release.outputs.image }}-app:${{ needs.release.outputs.tag }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=app
+      - name: Web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: web
+          push: true
+          tags: ${{ needs.release.outputs.image }}-web:${{ needs.release.outputs.tag }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=web
+
+  backend:
+    name: Update the server
+    needs: [release, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Connect to the server
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy the release
+        env:
+          HOST: ${{ vars.SERVER_HOST }}
+          SERVER_USER: ${{ vars.SERVER_USER }}
+          APP_DIR: ${{ vars.SERVER_APP_DIR || '/opt/accessify' }}
+          TAG: ${{ needs.release.outputs.tag }}
+          IMAGE: ${{ needs.release.outputs.image }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ssh_server() { ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ServerAliveInterval=30 "${SERVER_USER}@${HOST}" "$@"; }
+          # The images may be private: the server signs in to the registry only for this deploy
+          printf '%s' "$REGISTRY_TOKEN" | ssh_server "docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin" > /dev/null
+          status=0
+          ssh_server "set -e; cd '${APP_DIR}'; git fetch --force --tags origin; git checkout --force --detach 'refs/tags/${TAG}'; bash infra/deploy/deploy.sh '${TAG}' '${IMAGE}'" || status=$?
+          ssh_server "docker logout ghcr.io" > /dev/null || true
+          exit "$status"
+      - name: Forget the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+  frontend:
+    name: Publish the frontend
+    needs: [release, backend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: /api
+        run: |
+          npm ci
+          npm run build
+      # Uploads the built app and the /api pass-through in frontend/functions
+      - name: Publish to Cloudflare Pages
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          SHA: ${{ needs.release.outputs.sha }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: >-
+          npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist
+          --project-name "$PROJECT" --branch main
+          --commit-hash "$SHA" --commit-message "Release $TAG"
+      - name: The live site answers
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          for _ in $(seq 1 12); do
+            if curl --fail --silent --show-error --max-time 10 "${SITE_URL%/}/api/health"; then
+              echo "### ${TAG} is live at ${SITE_URL}" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::${SITE_URL%/}/api/health did not answer after the deploy."
+          exit 1

@@ -1,3 +1,4 @@
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -185,10 +186,11 @@ def _assert_structure_order(path: Path) -> None:
     assert (
         '  Sect\n    H2 (block)\n      "LinearModels"\n    P (block)\n      "Amodelpredicts'
     ) in structure_text
-    formula_position = structure_text.find("    Formula [")
-    figure_position = structure_text.find("    Figure [")
-    assert formula_position > 0
-    assert figure_position > formula_position
+    # Newer Poppler prints each tag's box after its name, older Poppler only the name
+    formula = re.search(r"^    Formula\b", structure_text, re.MULTILINE)
+    figure = re.search(r"^    Figure\b", structure_text, re.MULTILINE)
+    assert formula is not None and figure is not None
+    assert figure.start() > formula.start()
 
 
 def _role_children(value: Any) -> list[Any]:

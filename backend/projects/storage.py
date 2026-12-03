@@ -3,6 +3,7 @@ import json
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, BinaryIO
@@ -13,6 +14,7 @@ from django.core.files import File
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Max
+from django.utils import timezone
 
 from a11y_pipeline.bundle.unzip import safe_extract_zip
 from projects.models import FileVersion, Project, ProjectFile, Run
@@ -126,6 +128,55 @@ def record_upload(project_file: ProjectFile) -> FileVersion | None:
     working = project_storage_path(project_file.project_id, project_file.path)
     with default_storage.open(working, "rb") as stream:
         return new_version(project_file, stream, FileVersion.Source.UPLOAD, make_current=True)
+
+
+# How long one edited version keeps taking the saves that follow it
+EDIT_SESSION = timedelta(minutes=10)
+
+
+class EditConflictError(ValueError):
+    pass
+
+
+def save_edit(project_file: ProjectFile, content: bytes, base_version_id: object) -> FileVersion:
+    # Save what was typed in the editor. It goes into the edited version being worked on when
+    # there is one, and no run has started from it; otherwise it becomes a new version. A save
+    # made on top of a version that is no longer current (a run saved a new one meanwhile) is
+    # refused, so nothing anyone saved is overwritten.
+    with transaction.atomic():
+        locked = ProjectFile.objects.select_for_update().get(pk=project_file.pk)
+        current = locked.current_version
+        if current is None or str(current.id) != str(base_version_id):
+            raise EditConflictError("This file changed since it was opened. Reload it first.")
+        digest = hashlib.sha256(content).hexdigest()
+        if current.sha256 == digest:
+            return current
+        ongoing = (
+            current.source == FileVersion.Source.EDIT
+            and current.created_at >= timezone.now() - EDIT_SESSION
+            and not Run.objects.filter(
+                project_id=locked.project_id, created_at__gte=current.created_at
+            ).exists()
+        )
+        if not ongoing:
+            return new_version(locked, BytesIO(content), FileVersion.Source.EDIT, make_current=True)
+        _write(version_storage_path(locked.project_id, current.id), content)
+        _write(project_storage_path(locked.project_id, locked.path), content)
+        current.size = len(content)
+        current.sha256 = digest
+        current.save(update_fields=["size", "sha256"])
+        locked.size = current.size
+        locked.sha256 = digest
+        locked.save(update_fields=["size", "sha256", "uploaded_at"])
+    project_file.refresh_from_db()
+    return current
+
+
+def read_current(project_file: ProjectFile) -> tuple[FileVersion, bytes]:
+    # The file's current version and what it holds
+    version = ensure_versions(project_file)
+    with default_storage.open(version_storage_path(project_file.project_id, version.id)) as stream:
+        return version, stream.read()
 
 
 def restore_version(version: FileVersion) -> FileVersion:

@@ -7,6 +7,7 @@ from typing import Any
 from a11y_pipeline.adapters.base import PreparedDocument, SourceAdapter, WrittenDocument
 from a11y_pipeline.adapters.context import figure_context
 from a11y_pipeline.adapters.docx import DocxAdapter
+from a11y_pipeline.adapters.html import HtmlAdapter
 from a11y_pipeline.adapters.markdown import MarkdownAdapter
 from a11y_pipeline.adapters.pdf import PdfAdapter
 from a11y_pipeline.adapters.pptx import PptxAdapter
@@ -31,7 +32,7 @@ from a11y_pipeline.adapters.tex_beamer.working_copy import create_working_copies
 from a11y_pipeline.adapters.tex_beamer.writer import verify_updated_project, write_updated_project
 from a11y_pipeline.adapters.text import TextAdapter
 from a11y_pipeline.bundle.bundle import Bundle
-from a11y_pipeline.bundle.mainfile import MARKDOWN_SUFFIXES, TEXT_SUFFIXES
+from a11y_pipeline.bundle.mainfile import HTML_SUFFIXES, MARKDOWN_SUFFIXES, TEXT_SUFFIXES
 from a11y_pipeline.capabilities.base import FigureDescriptionInput
 from a11y_pipeline.evaluation.concepts import (
     build_figure_concepts,
@@ -236,6 +237,7 @@ ADAPTER_REGISTRY: dict[str, SourceAdapter] = {
     "pdf": PdfAdapter(),
     "markdown": MarkdownAdapter(),
     "text": TextAdapter(),
+    "html": HtmlAdapter(),
 }
 
 
@@ -253,6 +255,8 @@ def adapter_name_for(main_file: str) -> str:
         return "markdown"
     if lower.endswith(TEXT_SUFFIXES):
         return "text"
+    if lower.endswith(HTML_SUFFIXES):
+        return "html"
     return "tex-beamer"
 
 

@@ -96,7 +96,7 @@ const WORDING: Record<string, IssueWording> = {
   },
   missing_image: {
     title: 'Image file not found',
-    explanation: 'The project refers to an image that was not uploaded, so a placeholder was used.',
+    explanation: 'The file refers to a picture that was not uploaded, so it could not be described. Upload it with the file, or describe it yourself.',
   },
   coverage_unavailable: {
     title: 'Label check not possible',
@@ -245,6 +245,85 @@ const WORDING: Record<string, IssueWording> = {
   table_header_unchecked: {
     title: 'Table header row not marked',
     explanation: 'The first row looks like a header. Turn on Header Row in PowerPoint if the look is fine.',
+  },
+  table_without_headers: {
+    title: 'Table has no header cells',
+    explanation: 'Its columns have no names a screen reader can announce. Make the first row header cells (<th>).',
+  },
+  frame_titled: {
+    title: 'Embedded frame was given a title',
+    explanation: 'The title says where the frame comes from and which part of the page it is in. Change it if it should say more.',
+  },
+  empty_heading: {
+    title: 'Heading has no words',
+    explanation: 'A screen reader announces an empty heading. Put words in it or remove it.',
+  },
+  list_item_outside_list: {
+    title: 'List item outside a list',
+    explanation: 'A screen reader does not say it is part of a list. Put it inside a <ul> or <ol>.',
+  },
+  list_contains_other: {
+    title: 'List holds more than items',
+    explanation: 'A list should hold only items (<li>), or a screen reader may count its items wrongly.',
+  },
+  typed_list: {
+    title: 'List typed as text',
+    explanation:
+      'These lines start with bullets or numbers typed as characters, so a screen reader does not say they are a list or how long it is.',
+  },
+  form_field_without_label: {
+    title: 'Form field has no label',
+    explanation: 'A screen reader cannot say what to enter. Give the field a <label>.',
+  },
+  button_without_text: {
+    title: 'Button has no words',
+    explanation: 'A screen reader cannot say what the button does. Put words in it.',
+  },
+  media_without_captions: {
+    title: 'Video has no captions',
+    explanation: 'People who cannot hear it cannot follow. Add a captions file.',
+  },
+  audio_needs_transcript: {
+    title: 'Recording needs a transcript',
+    explanation: 'Put a transcript on the page for people who cannot hear it.',
+  },
+  media_autoplay: {
+    title: 'Plays on its own',
+    explanation: 'Sound that starts by itself talks over a screen reader. Remove autoplay.',
+  },
+  embedded_content_unnamed: {
+    title: 'Embedded content has no name',
+    explanation: 'A screen reader cannot say what it is. Give it a title or a text alternative.',
+  },
+  svg_without_name: {
+    title: 'Drawing has no description',
+    explanation:
+      'This drawing (<svg>) has no name, so a screen reader skips it or reads its parts. Describe it, or mark it as decoration.',
+  },
+  moving_text: {
+    title: 'Text moves or blinks',
+    explanation: 'It distracts and cannot be paused. Show it as ordinary text.',
+  },
+  moving_text_stopped: {
+    title: 'Moving text now stands still',
+    explanation: 'Text that scrolls or blinks cannot be paused and distracts, so it is shown as ordinary text.',
+  },
+  page_refreshes: {
+    title: 'Page reloads on its own',
+    explanation: 'It can take away what someone was reading. Remove the automatic refresh.',
+  },
+  scripts_not_run: {
+    title: 'Scripts were not run',
+    explanation: 'The page was checked as it shows before its scripts run. Anything they add was not checked.',
+  },
+  maths_needs_script: {
+    title: 'Maths is drawn by a script',
+    explanation: 'MathJax or KaTeX draws this maths when the page opens and reads it aloud, so it was left as written.',
+  },
+  page_built_by_scripts: {
+    title: 'Page is built by scripts',
+    explanation:
+      'The file holds almost none of what the page shows. Save the page from the browser as it appears, and upload that.',
   },
   description_rejected: {
     title: 'A description was rejected',

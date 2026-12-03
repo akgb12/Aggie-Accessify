@@ -72,7 +72,7 @@ export default function ProjectsPage() {
       <PageHeader
         display
         title="Projects"
-        subtitle="Each project holds the materials for one lecture or course. Upload PDFs, PowerPoint decks, Word documents or LaTeX Beamer slides, then make them accessible."
+        subtitle="Each project holds the materials for one lecture or course. Upload PDFs, PowerPoint decks, Word documents, web pages, notes or LaTeX Beamer slides, then make them accessible."
         actions={projects && projects.length > 0 ? newProject : undefined}
       />
 
@@ -102,7 +102,7 @@ export default function ProjectsPage() {
           action={newProject}
         >
           A project holds the materials for one lecture or course. You will upload PDFs, .pptx decks, .docx
-          documents, notes (.md or .txt) or a .zip of your Beamer slides next.
+          documents, web pages (.html), notes (.md or .txt) or a .zip of your Beamer slides next.
         </EmptyState>
       )}
 

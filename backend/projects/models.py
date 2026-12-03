@@ -98,12 +98,15 @@ class Run(models.Model):
 
 
 class FileVersion(models.Model):
-    # One saved state of a project file. Versions are never changed or removed while the file
-    # exists: uploading, making a file accessible and restoring each add a new one.
+    # One saved state of a project file. Versions are never removed while the file exists:
+    # uploading, making a file accessible and restoring each add a new one. Editing a page in
+    # the app adds one too, which keeps taking the saves that follow until a run starts from it
+    # or a while has passed, so typing does not fill the history with a version per pause.
     class Source(models.TextChoices):
         UPLOAD = "upload", "Uploaded"
         UPDATE = "update", "Made accessible"
         RESTORE = "restore", "Restored"
+        EDIT = "edit", "Edited"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project_file = models.ForeignKey(ProjectFile, related_name="versions", on_delete=models.CASCADE)

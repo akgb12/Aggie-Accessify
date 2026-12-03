@@ -652,7 +652,7 @@ def _html_block(token: Token, builder: _Builder, assets: set[str], main_file: st
             builder.issues.append(
                 Issue(
                     element_id=element.id,
-                    code="table_header_unchecked",
+                    code="table_without_headers",
                     severity="warning",
                     message=(
                         f"The HTML table on line {lines[0] + 1} has no header cells (<th>), so "

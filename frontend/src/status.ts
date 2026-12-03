@@ -40,7 +40,25 @@ export function statusColor(status: string): string {
   return statusStyle(status).color
 }
 
-export function statusLabel(status: string): string {
+// The status colors as theme colors: the page images keep their fixed colors, but text and
+// samples on the app's own surfaces follow the theme, so they show on dark gray too
+const THEMED: Record<string, string> = {
+  '#166534': 'var(--color-success)',
+  '#1e40af': 'var(--color-info)',
+  '#92400e': 'var(--color-warning)',
+  '#b91c1c': 'var(--color-danger)',
+  '#626262': 'var(--color-slate-500)',
+}
+
+export function themedStatusColor(status: string): string {
+  const color = statusColor(status)
+  return THEMED[color] ?? color
+}
+
+// What a status means for this element: the AI describes pictures and equations, and sets
+// everything else it decides, such as which lines are headings
+export function statusLabel(status: string, type?: string): string {
+  if (status === 'model_generated' && type && !['figure', 'formula'].includes(type)) return 'Set by AI'
   return statusStyle(status).label
 }
 

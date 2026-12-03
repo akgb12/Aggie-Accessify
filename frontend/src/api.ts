@@ -8,6 +8,7 @@ import type {
   Review,
   Run,
   RunCreate,
+  SourceText,
   Usage,
   User,
 } from './types'
@@ -79,8 +80,9 @@ export function artifactUrl(runId: string, relativePath: string): string {
 }
 
 // Page image URLs from the backend are absolute paths such as /api/runs/<id>/artifact/pages/...
+// A deployed app calls its own /api, so the base may be a path on this site rather than a URL.
 export function absoluteUrl(path: string): string {
-  const origin = new URL(BASE_URL).origin
+  const origin = new URL(BASE_URL, window.location.origin).origin
   return path.startsWith('http') ? path : `${origin}${path}`
 }
 
@@ -151,4 +153,12 @@ export const api = {
   restoreVersion: (id: string, versionId: string) =>
     request<FileVersion[]>(`/projects/${id}/versions/${versionId}/restore`, { method: 'POST' }),
   getReview: (id: string) => request<Review>(`/runs/${id}/review`),
+  // A web page's current text, and saving what was typed on top of the version it came from
+  getSource: (id: string, path: string) =>
+    request<SourceText>(`/projects/${id}/source?path=${encodeURIComponent(path)}`),
+  saveSource: (id: string, path: string, text: string, baseVersionId: string) =>
+    request<FileVersion>(
+      `/projects/${id}/source`,
+      json({ path, text, base_version_id: baseVersionId }, 'PUT'),
+    ),
 }

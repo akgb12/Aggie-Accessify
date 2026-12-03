@@ -29,7 +29,7 @@ class ProjectFileSchema(Schema):
 class FileVersionSchema(Schema):
     id: UUID
     number: int
-    source: Literal["upload", "update", "restore"]
+    source: Literal["upload", "update", "restore", "edit"]
     created_at: datetime
     size: int
     current: bool
@@ -37,6 +37,20 @@ class FileVersionSchema(Schema):
     run_effort: str | None
     run_a_score: float | None
     restored_from: int | None
+
+
+class SourceTextSchema(Schema):
+    path: str
+    text: str
+    version_id: UUID
+    number: int
+
+
+class SourceEditSchema(Schema):
+    path: str
+    text: str
+    # The version the text was loaded from; a save on top of a newer one is refused
+    base_version_id: UUID
 
 
 class ProjectSchema(Schema):

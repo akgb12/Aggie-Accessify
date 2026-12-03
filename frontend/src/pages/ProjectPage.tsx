@@ -11,7 +11,7 @@ import type { Project } from '../types'
 const STEPS = [
   {
     title: 'Upload your course files',
-    text: 'PDFs, PowerPoint decks (.pptx), Word documents (.docx), notes (.md or .txt), or a .zip with your Beamer .tex files.',
+    text: 'PDFs, PowerPoint decks (.pptx), Word documents (.docx), web pages (.html), notes (.md or .txt), or a .zip with your Beamer .tex files.',
   },
   { title: 'Make them accessible', text: 'Choose a file, or all of them, and an effort level. Large files take a few minutes.' },
   { title: 'Review and download', text: 'Check what changed, then download the same file with the fixes inside, or a PDF.' },
@@ -53,7 +53,7 @@ export default function ProjectPage() {
         <PageHeader
           breadcrumbs={[{ label: 'Projects', to: '/' }, { label: project?.name ?? 'Project' }]}
           title={project?.name ?? 'Project'}
-          subtitle="Upload the slides and documents for this project. You choose what to make accessible next."
+          subtitle="Upload the slides, documents, web pages and notes for this project. You choose what to make accessible next."
         />
         {error && (
           <div className="mb-6">

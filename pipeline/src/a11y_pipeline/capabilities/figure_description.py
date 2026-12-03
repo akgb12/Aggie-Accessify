@@ -10,6 +10,8 @@ from a11y_pipeline.ir.models import HistoryEntry, Patch
 from a11y_pipeline.models.client import ModelClient, ModelMessage, ModelRequest
 
 PROMPT_VERSION = "figure_description_v6"
+# The same instructions for a figure in a document rather than on a slide
+DOCUMENT_PROMPT_VERSION = "figure_description_v7"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_MAX_TOKENS = 1000
 
@@ -26,17 +28,25 @@ class FigureDescriptionCapability:
         self.client = client
         self.model = model
         self.max_tokens = max_tokens
+        prompts = Path(__file__).parent / "prompts"
         if prompt_path is None:
-            prompt_path = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
+            prompt_path = prompts / f"{PROMPT_VERSION}.md"
+            document_path = prompts / f"{DOCUMENT_PROMPT_VERSION}.md"
+        else:
+            document_path = prompt_path
         self.prompt = prompt_path.read_text(encoding="utf-8").strip()
+        self.document_prompt = document_path.read_text(encoding="utf-8").strip()
 
     def build_request(self, capability_input: FigureDescriptionInput) -> ModelRequest:
-        # Build a source neutral multimodal request
+        # Build a source neutral multimodal request. A figure in a document is asked about
+        # with the document's words: its section, not its slide.
+        document = capability_input.material == "document"
+        titled = "section_title" if document else "slide_title"
         context: dict[str, object] = {
             "element_id": capability_input.element_id,
             "subtype": capability_input.subtype,
             "visible_labels": capability_input.visible_labels,
-            "slide_title": capability_input.slide_title,
+            titled: capability_input.slide_title,
             "nearby_text": capability_input.nearby_text,
         }
         if capability_input.subtype == "diagram" and capability_input.source_code is not None:
@@ -44,7 +54,8 @@ class FigureDescriptionCapability:
         if capability_input.image_text:
             context["text_in_image"] = capability_input.image_text
         if capability_input.other_titles:
-            context["neighbouring_slide_titles"] = capability_input.other_titles
+            neighbours = "neighbouring_section_titles" if document else "neighbouring_slide_titles"
+            context[neighbours] = capability_input.other_titles
         if capability_input.problems:
             context["previous_attempt"] = {
                 "alt_text": capability_input.previous_alt,
@@ -60,10 +71,10 @@ class FigureDescriptionCapability:
         )
         return ModelRequest(
             model=self.model,
-            system=self.prompt,
+            system=self.document_prompt if document else self.prompt,
             messages=[message],
             output_schema=FigureDescriptionOutput,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=DOCUMENT_PROMPT_VERSION if document else PROMPT_VERSION,
             element_id=capability_input.element_id,
             max_tokens=self.max_tokens,
         )
@@ -101,7 +112,7 @@ class FigureDescriptionCapability:
                 change="Generated figure description",
                 by="model",
                 model=self.model,
-                prompt_version=PROMPT_VERSION,
+                prompt_version=request.prompt_version,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 cost_usd=cost_usd,

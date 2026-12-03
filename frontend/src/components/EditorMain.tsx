@@ -46,7 +46,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
       <Centered>
         <EmptyState icon={<FileText aria-hidden className="h-6 w-6" />} title="Nothing to make accessible yet">
           No course materials were found. Use Add files on the left to add a PDF, a PowerPoint (.pptx) deck, a Word
-          (.docx) document, notes (.md or .txt) or the LaTeX source of your Beamer slides.
+          (.docx) document, a web page (.html), notes (.md or .txt) or the LaTeX source of your Beamer slides.
         </EmptyState>
       </Centered>
     )
@@ -66,7 +66,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
     return (
       <Centered>
         <EmptyState icon={<MousePointerClick aria-hidden className="h-6 w-6" />} title="Choose a file">
-          Select a deck or document in the file list on the left to make it accessible or to review the last run.
+          Select a file in the list on the left to make it accessible or to review its last run.
         </EmptyState>
       </Centered>
     )

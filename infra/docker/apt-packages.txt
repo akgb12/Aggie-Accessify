@@ -1,0 +1,33 @@
+# System programs the pipeline calls, installed in the app image (and so in CI, which tests inside it).
+# Kept to what the formats need: no TeX fonts-extra, no full LibreOffice, no GUI.
+
+# PDF pages to images, PDF text and page info (pdftoppm, pdftotext, pdfinfo)
+poppler-utils
+
+# Beamer and LaTeX lectures with pdfLaTeX: the base, the common packages professors use
+# (beamer, tikz/pgf, amsmath, siunitx, listings...) and the fonts they need
+latexmk
+texlive-latex-base
+texlive-latex-recommended
+texlive-latex-extra
+texlive-pictures
+texlive-science
+texlive-fonts-recommended
+lmodern
+cm-super
+
+# PowerPoint and Word: rendered to PDF for figure crops and page previews, without a desktop.
+# Math keeps a Word equation an equation (a Formula tag with its words) in the PDF.
+libreoffice-impress-nogui
+libreoffice-writer-nogui
+libreoffice-math-nogui
+
+# Fonts that measure like Office's own (Calibri, Cambria, Arial, Times), so layouts hold
+fonts-crosextra-carlito
+fonts-crosextra-caladea
+fonts-liberation
+fonts-dejavu-core
+
+# Reading words in scanned PDF pages
+tesseract-ocr
+tesseract-ocr-eng

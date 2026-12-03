@@ -43,5 +43,9 @@ def _table_share(ir: DocumentIR) -> float | None:
     tables = [e for e in ir.elements.values() if e.semantic_type == "table"]
     if not tables:
         return None
+    if ir.source_format == "html":
+        # A table used for layout is said to be one; a table of data needs header cells
+        named = [t for t in tables if t.attrs.get("mark_layout") or t.attrs.get("header_cells")]
+        return 100.0 * len(named) / len(tables)
     named = [t for t in tables if any(str(c).strip() for c in (t.attrs.get("rows") or [[]])[0])]
     return 100.0 * len(named) / len(tables)

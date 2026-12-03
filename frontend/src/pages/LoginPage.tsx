@@ -89,8 +89,8 @@ export default function LoginPage() {
           {mode === 'signin' ? 'Sign in' : 'Create an account'}
         </h1>
         <p className="mt-2 text-base text-slate-600">
-          Aggie Accessify makes your course slides accessible. It describes figures, fixes titles and reading
-          order, and gives you back the same deck.
+          Aggie Accessify makes your course materials accessible: slides, documents, PDFs, web pages and notes. It
+          describes figures, fixes headings, titles and reading order, and gives you back the same file.
         </p>
 
         <div className="mt-8 rounded-lg border border-slate-200 bg-background p-6 sm:p-8">

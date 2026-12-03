@@ -82,7 +82,7 @@ export default function SlideOutline({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-xs text-slate-500">
                       <StatusSwatch status={element.status} size={14} />
-                      {statusLabel(element.status)} · {label.subtitle}
+                      {statusLabel(element.status, element.type)} · {label.subtitle}
                     </span>
                     <span className="mt-1 block text-sm font-medium text-slate-900">{label.title}</span>
                     {isFigure && (
