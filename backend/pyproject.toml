@@ -14,6 +14,7 @@ dependencies = [
     "python-dotenv",
     "django-storages[s3]>=1.14.6",
     "boto3>=1.43.115",
+    "gunicorn>=23",
 ]
 
 [dependency-groups]
