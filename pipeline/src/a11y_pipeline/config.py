@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     model_input_usd_per_mtok: float | None = None
     model_output_usd_per_mtok: float | None = None
     model_max_output_tokens: int = 1000
+    # How many figures are worked on at once; each figure's own calls still run in turn.
+    # One by default, so a run's calls come in a fixed order; the server sets more.
+    model_concurrency: int = Field(default=1, ge=1, le=16)
     model_cache_dir: Path = Path(".cache/model_responses")
     # Reuse earlier model answers to identical requests, so running a deck again costs
     # only what changed

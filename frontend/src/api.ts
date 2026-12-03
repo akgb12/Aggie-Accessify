@@ -12,6 +12,7 @@ import type {
   Usage,
   User,
 } from './types'
+import { uploadEach, type UploadProgress } from './uploads'
 
 const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api'
 
@@ -120,11 +121,16 @@ export const api = {
   createProject: (name: string) => request<Project>('/projects', json({ name })),
   deleteProject: (id: string) => request<void>(`/projects/${id}`, { method: 'DELETE' }),
   getProject: (id: string) => request<Project>(`/projects/${id}`),
-  uploadFiles: (id: string, files: File[]) => {
-    const form = new FormData()
-    for (const file of files) form.append('files', file)
-    return request<Project>(`/projects/${id}/upload`, { method: 'POST', body: form })
-  },
+  uploadFiles: (id: string, files: File[], onProgress?: (progress: UploadProgress) => void) =>
+    uploadEach(
+      files,
+      (file) => {
+        const form = new FormData()
+        form.append('files', file)
+        return request<Project>(`/projects/${id}/upload`, { method: 'POST', body: form })
+      },
+      onProgress,
+    ),
   putFile: (id: string, path: string, file: File) => {
     const form = new FormData()
     form.append('file', file)

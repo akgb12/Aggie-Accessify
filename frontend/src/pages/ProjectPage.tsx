@@ -7,6 +7,7 @@ import { editorPath } from '../editorState'
 import { errorMessage } from '../errors'
 import { useDocumentTitle } from '../hooks'
 import type { Project } from '../types'
+import type { UploadProgress } from '../uploads'
 
 const STEPS = [
   {
@@ -23,6 +24,7 @@ export default function ProjectPage() {
   const navigate = useNavigate()
   const [project, setProject] = useState<Project | null>(null)
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<UploadProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
   useDocumentTitle(project?.name ?? 'Project')
 
@@ -37,7 +39,7 @@ export default function ProjectPage() {
     setBusy(true)
     setError(null)
     try {
-      await api.uploadFiles(id, files)
+      await api.uploadFiles(id, files, setProgress)
       navigate(editorPath(id, null))
     } catch (e) {
       setError(errorMessage(e))
@@ -63,7 +65,7 @@ export default function ProjectPage() {
           </div>
         )}
         {project ? (
-          <Dropzone busy={busy} onFiles={(files) => void upload(files)} />
+          <Dropzone busy={busy} progress={progress} onFiles={(files) => void upload(files)} />
         ) : (
           !error && <Skeleton className="h-64" />
         )}

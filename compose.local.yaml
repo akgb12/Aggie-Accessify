@@ -10,6 +10,7 @@ x-local: &local
   AWS_STORAGE_BUCKET_NAME: honors-thesis
   AWS_S3_ENDPOINT_URL: http://storage:8333
   MODEL_PROVIDER: fake
+  MODEL_CONCURRENCY: "4"
   CORS_ALLOWED_ORIGINS: http://localhost:8080
   # Named without a value: taken from your development .env
   AWS_ACCESS_KEY_ID:
@@ -17,18 +18,9 @@ x-local: &local
 
 services:
   db:
-    image: postgres:18-alpine
     environment:
-      POSTGRES_USER: accessify
-      POSTGRES_DB: accessify
       # Local only: the database is reachable just from these containers
       POSTGRES_HOST_AUTH_METHOD: trust
-    volumes:
-      - db-data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "accessify"]
-      interval: 5s
-      retries: 10
 
   web:
     ports: !override
@@ -38,16 +30,7 @@ services:
     environment:
       <<: *local
       DJANGO_BEHIND_PROXY: "true"
-    depends_on:
-      db:
-        condition: service_healthy
 
   worker:
     environment:
       <<: *local
-    depends_on:
-      db:
-        condition: service_healthy
-
-volumes:
-  db-data:

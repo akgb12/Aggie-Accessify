@@ -2,6 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -81,7 +82,8 @@ class DiskModelCache:
         # Write one response atomically as stable JSON
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / f"{cache_key(request)}.json"
-        temporary_path = path.with_suffix(".tmp")
+        # Its own temporary name, so two calls saving at once never share a file
+        temporary_path = path.with_suffix(f".{uuid4().hex}.tmp")
         payload = {
             "output": response.output.model_dump(mode="json"),
             "raw_text": response.raw_text,

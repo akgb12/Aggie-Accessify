@@ -39,7 +39,10 @@ class AnthropicModelClient:
             raise ValueError("ANTHROPIC_API_KEY is required to construct the Anthropic client")
         self.pricing = ModelPricing.from_settings(settings)
         self.model = settings.generator_model
-        self._client = Anthropic(api_key=api_key, max_retries=0)
+        # Two retries, after a pause, for a refused or failed request (rate limit, overload,
+        # server error): with figures worked on at once, a busy moment must not end the run.
+        # A refused request is not billed.
+        self._client = Anthropic(api_key=api_key, max_retries=2)
 
     def complete_structured(self, request: ModelRequest) -> ModelResponse:
         # Request schema constrained JSON and validate it

@@ -2,6 +2,7 @@ import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from a11y_pipeline.models.client import ModelClient, ModelRequest, ModelResponse
@@ -44,17 +45,17 @@ def redact_secret_fields(value: Any) -> Any:
 
 class TelemetryWriter:
     def __init__(self, path: Path) -> None:
-        # Store the append only telemetry path
+        # Store the append only telemetry path; calls running at the same time write in turn
         self.path = path
+        self._lock = Lock()
 
     def append(self, event: Mapping[str, Any]) -> None:
         # Append one redacted stable JSON line
         self.path.parent.mkdir(parents=True, exist_ok=True)
         safe_event = redact_secret_fields(event)
         line = json.dumps(safe_event, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        with self.path.open("a", encoding="utf-8") as telemetry_file:
-            telemetry_file.write(line)
-            telemetry_file.write("\n")
+        with self._lock, self.path.open("a", encoding="utf-8") as telemetry_file:
+            telemetry_file.write(line + "\n")
 
 
 class TelemetryModelClient:

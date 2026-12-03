@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from threading import Barrier
 
 from a11y_pipeline.capabilities.base import FigureDescriptionInput
 from a11y_pipeline.config import Settings
@@ -14,7 +15,11 @@ from a11y_pipeline.ir.models import (
 )
 from a11y_pipeline.models.fake import FakeModelClient
 from a11y_pipeline.orchestration.graph import run_pipeline
-from a11y_pipeline.orchestration.nodes import analyze_needs_node
+from a11y_pipeline.orchestration.nodes import (
+    analyze_needs_node,
+    route_node,
+    run_capabilities_node,
+)
 from a11y_pipeline.orchestration.state import RunState
 
 CV_ID = "slide_01/figure_01"
@@ -353,3 +358,60 @@ def test_plain_node_returns_partial_update_without_mutation(tmp_path: Path) -> N
     assert update["pending_element_ids"] == [CV_ID]
     assert state.tasks == []
     assert state.base_ir is document
+
+
+def test_figures_worked_on_at_once_give_the_same_run(tmp_path: Path) -> None:
+    # Working on several figures at a time changes how long a run takes, not what it makes
+    def run(concurrency: int) -> RunState:
+        fake = FakeModelClient(
+            scripts={
+                CV_ID: [WEAK, GOOD_CV],
+                REGRESSION_ID: [GOOD_REGRESSION],
+            }
+        )
+        return run_pipeline(
+            model_client=fake,
+            effort="medium",
+            settings=_settings(model_concurrency=concurrency),
+            run_id="concurrency",
+            telemetry_path=tmp_path / f"telemetry-{concurrency}.jsonl",
+            base_ir=_document(include_regression=True),
+            figure_inputs=_inputs(include_regression=True),
+        )
+
+    one = run(1)
+    four = run(4)
+
+    assert four.stop_reason == one.stop_reason == "nothing_failing"
+    assert four.selected_candidate_id == one.selected_candidate_id
+    assert [c.patches for c in four.candidates] == [c.patches for c in one.candidates]
+    assert four.final_ir == one.final_ir
+
+
+def test_figures_are_described_at_the_same_time(tmp_path: Path) -> None:
+    # Two figures' calls are in flight together: each waits for the other to arrive
+    meeting = Barrier(2, timeout=5)
+
+    class MeetingClient(FakeModelClient):
+        def complete_structured(self, request):
+            meeting.wait()
+            return super().complete_structured(request)
+
+    fake = MeetingClient(scripts={CV_ID: [GOOD_CV], REGRESSION_ID: [GOOD_REGRESSION]})
+    document = _document(include_regression=True)
+    state = RunState(
+        run_id="together",
+        effort="medium",
+        config=_settings(model_concurrency=2),
+        telemetry_path=tmp_path / "telemetry.jsonl",
+        base_ir=document,
+        figure_inputs=_inputs(include_regression=True),
+        model_client=fake,
+    )
+    state = state.model_copy(update=analyze_needs_node(state))
+    state = state.model_copy(update=route_node(state))
+
+    update = run_capabilities_node(state)
+
+    described = [result.patches[0].element_id for result in update["pending_results"]]
+    assert described == [CV_ID, REGRESSION_ID]

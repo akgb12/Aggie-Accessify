@@ -2,6 +2,7 @@ import { Sparkles, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../api'
 import { errorMessage } from '../errors'
+import type { UploadProgress } from '../uploads'
 import type { WorkspaceData } from '../workspace'
 import ConfirmDialog from './ConfirmDialog'
 import FileTree from './FileTree'
@@ -19,6 +20,7 @@ interface Props {
 
 export default function FilesPanel({ projectId, data, selectedFile, onSelect, onRemoved }: Props) {
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<UploadProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const [makingAll, setMakingAll] = useState(false)
@@ -28,7 +30,7 @@ export default function FilesPanel({ projectId, data, selectedFile, onSelect, on
     setBusy(true)
     setError(null)
     try {
-      await api.uploadFiles(projectId, files)
+      await api.uploadFiles(projectId, files, setProgress)
       data.reload()
     } catch (e) {
       setError(errorMessage(e))
@@ -48,7 +50,11 @@ export default function FilesPanel({ projectId, data, selectedFile, onSelect, on
       <div className="shrink-0 space-y-1.5 border-b border-slate-100 p-2.5">
         <label className="flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md border border-slate-300 bg-background px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
           {busy ? <Spinner /> : <Upload aria-hidden className="h-4 w-4" />}
-          Add files
+          <span aria-live="polite">
+            {busy && progress && progress.total > 1
+              ? `Adding ${progress.done} of ${progress.total}`
+              : 'Add files'}
+          </span>
           <input
             type="file"
             multiple

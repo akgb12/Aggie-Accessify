@@ -474,4 +474,11 @@ def download_artifact(request, run_id: UUID, relpath: str):
         raise HttpError(404, "Artifact was not found") from error
     name = PurePosixPath(key).name
     inline = key.endswith(".png")
-    return FileResponse(default_storage.open(key, "rb"), as_attachment=not inline, filename=name)
+    response = FileResponse(
+        default_storage.open(key, "rb"), as_attachment=not inline, filename=name
+    )
+    # A picture asked for at its current address (see run_image_url) stays the same, so the
+    # browser keeps it instead of fetching it on every visit
+    if inline and request.GET.get("v") == str(run.outputs_version):
+        response["Cache-Control"] = "private, max-age=31536000, immutable"
+    return response

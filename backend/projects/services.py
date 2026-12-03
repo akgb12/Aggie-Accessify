@@ -297,7 +297,13 @@ def _change_note(element: dict[str, Any], title_moved: bool) -> str | None:
 def _figure_image_url(run: Run, element: dict[str, Any]) -> str | None:
     # PowerPoint runs keep the picture each description was written for
     image = element.get("attrs", {}).get("image")
-    return f"/api/runs/{run.id}/artifact/{image}" if isinstance(image, str) else None
+    return run_image_url(run, image) if isinstance(image, str) else None
+
+
+def run_image_url(run: Run, path: str) -> str:
+    # A run's picture, at an address that changes when refreshing the run redraws it, so the
+    # browser can keep each one
+    return f"/api/runs/{run.id}/artifact/{path}?v={run.outputs_version}"
 
 
 def _text_excerpt(content: dict[str, Any]) -> str | None:
@@ -327,8 +333,8 @@ def _page_payloads(run: Run, manifest: dict[str, Any]) -> list[dict[str, object]
         pages.append(
             {
                 "number": page["number"],
-                "image_url": f"/api/runs/{run.id}/artifact/{page['image']}",
-                "thumb_url": f"/api/runs/{run.id}/artifact/{page.get('thumb') or page['image']}",
+                "image_url": run_image_url(run, page["image"]),
+                "thumb_url": run_image_url(run, page.get("thumb") or page["image"]),
                 "width_points": page["width_points"],
                 "height_points": page["height_points"],
             }
