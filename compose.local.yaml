@@ -1,0 +1,53 @@
+# A full local run of the deployed setup, with its own database and the fake model:
+#   docker compose -f compose.yaml -f compose.local.yaml up --build
+# then open http://localhost:8080. It holds no passwords or keys: the database trusts local
+# connections, debug mode makes its own Django key, and the storage key pair comes from the
+# AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY placeholders in your development .env.
+
+x-local: &local
+  DJANGO_DEBUG: "true"
+  DATABASE_URL: postgres://accessify@db:5432/accessify
+  AWS_STORAGE_BUCKET_NAME: honors-thesis
+  AWS_S3_ENDPOINT_URL: http://storage:8333
+  MODEL_PROVIDER: fake
+  CORS_ALLOWED_ORIGINS: http://localhost:8080
+  # Named without a value: taken from your development .env
+  AWS_ACCESS_KEY_ID:
+  AWS_SECRET_ACCESS_KEY:
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: accessify
+      POSTGRES_DB: accessify
+      # Local only: the database is reachable just from these containers
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "accessify"]
+      interval: 5s
+      retries: 10
+
+  web:
+    ports: !override
+      - "8080:80"
+
+  api:
+    environment:
+      <<: *local
+      DJANGO_BEHIND_PROXY: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    environment:
+      <<: *local
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

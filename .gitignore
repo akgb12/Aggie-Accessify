@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# The deployed server's settings (template: production.env.example)
+/production.env
 *.pem
 *.key
 
@@ -9,6 +11,8 @@
 /runs/
 storage/
 .cache/
+# Which release a server is running, written by infra/deploy/deploy.sh
+/.deploy/
 
 # ---- Python ----
 .venv

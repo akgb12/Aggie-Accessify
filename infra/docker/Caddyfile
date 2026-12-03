@@ -1,0 +1,24 @@
+# The one way into the server. Given a domain name in SITE_ADDRESS, Caddy gets and renews its
+# HTTPS certificate on its own; without one it serves plain HTTP on port 80 (local runs).
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# The built app; any other path is one of its pages, so it gets index.html
+	handle {
+		root * /srv/site
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
