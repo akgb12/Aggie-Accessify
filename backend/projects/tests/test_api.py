@@ -671,3 +671,24 @@ def test_make_all_accessible_runs_every_deck_and_word_document(client: Client) -
     assert download.status_code == 200
     notes = [element["note"] for element in review["elements"] if element["note"]]
     assert any("level 1 heading" in note for note in notes)
+
+
+@pytest.mark.django_db
+def test_health_answers_without_signing_in() -> None:
+    response = Client().get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.django_db
+def test_health_reports_a_database_it_cannot_reach(monkeypatch: pytest.MonkeyPatch) -> None:
+    from django.db import connection
+    from django.db.utils import OperationalError
+
+    def unreachable():
+        raise OperationalError("connection refused")
+
+    monkeypatch.setattr(connection, "cursor", unreachable)
+    response = Client().get("/api/health")
+    assert response.status_code == 503
+    assert response.json() == {"status": "database unavailable"}

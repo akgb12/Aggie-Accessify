@@ -1,9 +1,14 @@
+import os
+
 import dj_database_url
 
 from config.settings import *
 
+# The local socket database, or the one CI and the test container name
 DATABASES = {
-    "default": dj_database_url.parse("postgresql:///honors_thesis"),
+    "default": dj_database_url.parse(
+        os.getenv("TEST_DATABASE_URL") or "postgresql:///honors_thesis"
+    ),
 }
 
 TASKS = {

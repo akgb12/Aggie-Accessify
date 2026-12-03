@@ -56,7 +56,12 @@ def _secret_key(debug: bool) -> str:
 
 DEBUG = _env_bool("DJANGO_DEBUG", True)
 SECRET_KEY = _secret_key(DEBUG)
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver", *_env_list("DJANGO_ALLOWED_HOSTS")]
+
+# Behind the deployment's web server, which ends HTTPS and says so in X-Forwarded-Proto. Only
+# set this where that server is the sole way in, or a client could claim HTTPS itself.
+if _env_bool("DJANGO_BEHIND_PROXY", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -143,4 +148,18 @@ TASKS = {
             "django_tasks_db.DatabaseBackend",
         ),
     }
+}
+
+# Everything goes to standard output, where the container keeps it
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["console"], "level": os.getenv("DJANGO_LOG_LEVEL", "WARNING")},
+    # Each run the worker starts and finishes
+    "loggers": {
+        "django.tasks": {"level": "INFO"},
+        "django_tasks_db": {"level": "INFO"},
+    },
 }
