@@ -5,6 +5,7 @@ from django.contrib.auth import authenticate, login, logout, update_session_auth
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.middleware.csrf import get_token
 from django.utils import timezone
@@ -12,14 +13,31 @@ from ninja import Router, Status
 from ninja.errors import HttpError
 from ninja.security import SessionAuth
 
-from accounts.models import DEFAULT_PREFERENCES, User
+from accounts.codes import (
+    drop_expired_access_codes,
+    email_problem,
+    normalize_code,
+    reset_code_matches,
+)
+from accounts.models import (
+    DEFAULT_PREFERENCES,
+    AccessCode,
+    AccountRequest,
+    PasswordResetCode,
+    User,
+)
 from accounts.schemas import (
+    FieldErrorSchema,
     LoginSchema,
     MessageSchema,
     PasswordChangeSchema,
     PasswordConfirmSchema,
+    PasswordResetSchema,
     ProfileUpdateSchema,
+    RegisterDetailsSchema,
     RegisterSchema,
+    ResetRequestSchema,
+    UsageRequestSchema,
     UsageSchema,
     UserSchema,
 )
@@ -40,8 +58,10 @@ def _user_payload(user: User) -> dict[str, Any]:
     return {
         "id": user.id,
         "username": user.username,
+        "email": user.email,
         "first_name": user.first_name,
         "last_name": user.last_name,
+        "role": user.role,
         "preferences": {**DEFAULT_PREFERENCES, **user.preferences},
         "created_at": user.created_at,
     }
@@ -69,33 +89,118 @@ def csrf(request):
     return {"detail": "ok"}
 
 
-@router.post(
-    "/register", auth=None, response={201: UserSchema, 400: MessageSchema, 409: MessageSchema}
-)
-def register(request, payload: RegisterSchema):
-    # Create an account and sign it in
+class FieldProblem(Exception):
+    # Something typed is not right; status, the field it is about, and what to tell the person
+    def __init__(self, status: int, field: str | None, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.field = field
+        self.detail = detail
+
+
+def _check_details(payload: RegisterDetailsSchema) -> tuple[str, str, str, str]:
+    # Check everything but the access code; return the cleaned username, email and names
     username = payload.username.strip().lower()
+    email = payload.email.strip().lower()
+    first_name = payload.first_name.strip()
+    last_name = payload.last_name.strip()
+    if not first_name:
+        raise FieldProblem(400, "first_name", "Enter your first name.")
+    if not last_name:
+        raise FieldProblem(400, "last_name", "Enter your last name.")
+    problem = email_problem(email)
+    if problem:
+        raise FieldProblem(400, "email", problem)
     if not USERNAME_PATTERN.match(username):
-        raise HttpError(
+        raise FieldProblem(
             400,
+            "username",
             "Use your TAMU username: 3 to 32 letters or numbers "
             "(dots, dashes and underscores allowed).",
         )
-    first_name = payload.first_name.strip()
-    last_name = payload.last_name.strip()
-    if not first_name or not last_name:
-        raise HttpError(400, "Enter your first and last name.")
-    candidate = User(username=username, first_name=first_name, last_name=last_name)
+    candidate = User(username=username, email=email, first_name=first_name, last_name=last_name)
     problem = _password_problem(payload.password, payload.confirm_password, candidate)
     if problem:
-        raise HttpError(400, problem)
+        field = "confirm_password" if "do not match" in problem else "password"
+        raise FieldProblem(400, field, problem)
     if User.objects.filter(username=username).exists():
-        raise HttpError(409, "That username already has an account. Sign in instead.")
-    user = User.objects.create_user(
-        username, payload.password, first_name=first_name, last_name=last_name
-    )
+        raise FieldProblem(
+            409, "username", "That username already has an account. Sign in instead."
+        )
+    if User.objects.filter(email=email).exists():
+        raise FieldProblem(
+            409, "email", "That email address already has an account. Sign in instead."
+        )
+    return username, email, first_name, last_name
+
+
+def _field_error(problem: FieldProblem) -> Status:
+    return Status(problem.status, {"detail": problem.detail, "field": problem.field})
+
+
+@router.post(
+    "/register/check",
+    auth=None,
+    response={200: MessageSchema, 400: FieldErrorSchema, 409: FieldErrorSchema},
+)
+def check_registration(request, payload: RegisterDetailsSchema):
+    # The first step of sign-up: are the details good enough to ask for an access code?
+    try:
+        _check_details(payload)
+    except FieldProblem as problem:
+        return _field_error(problem)
+    return {"detail": "ok"}
+
+
+@router.post(
+    "/register",
+    auth=None,
+    response={201: UserSchema, 400: FieldErrorSchema, 409: FieldErrorSchema},
+)
+def register(request, payload: RegisterSchema):
+    # Create an account with an access code an admin gave out, which is then used up, and sign
+    # it in
+    try:
+        username, email, first_name, last_name = _check_details(payload)
+    except FieldProblem as problem:
+        return _field_error(problem)
+    drop_expired_access_codes()
+    wrong_code = {
+        "detail": "That access code is not valid. Check it, or ask an admin for a new one.",
+        "field": "access_code",
+    }
+    try:
+        with transaction.atomic():
+            # Locking the code means two people cannot both use it
+            code = (
+                AccessCode.objects.select_for_update()
+                .filter(code=normalize_code(payload.access_code))
+                .first()
+            )
+            if code is None:
+                return Status(400, wrong_code)
+            code.delete()
+            user = User.objects.create_user(
+                username,
+                payload.password,
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+            )
+    except IntegrityError:
+        # Someone else took the username or email at the same moment
+        taken = {"detail": "That account was just created. Sign in instead.", "field": None}
+        return Status(409, taken)
     login(request, user)
     return Status(201, _user_payload(user))
+
+
+def _find_account(identifier: str) -> User | None:
+    # An account by its TAMU username or its email address
+    typed = identifier.strip().lower()
+    if "@" in typed:
+        return User.objects.filter(email=typed).first()
+    return User.objects.filter(username=typed).first()
 
 
 @router.post(
@@ -103,17 +208,69 @@ def register(request, payload: RegisterSchema):
 )
 def sign_in(request, payload: LoginSchema):
     # Sign in with a username and password; repeated failures lock the username briefly
-    username = payload.username.strip().lower()
+    account = _find_account(payload.username)
+    username = account.username if account else payload.username.strip().lower()
     key = _throttle_key(username)
     if cache.get(key, 0) >= MAX_FAILED_LOGINS:
         raise HttpError(429, "Too many failed attempts. Try again in a few minutes.")
     user = authenticate(request, username=username, password=payload.password)
     if user is None:
-        try:
-            cache.incr(key)
-        except ValueError:
-            cache.set(key, 1, LOCKOUT_SECONDS)
+        _count_failure(key)
         raise HttpError(400, "Incorrect username or password.")
+    cache.delete(key)
+    login(request, user)
+    return _user_payload(user)
+
+
+def _count_failure(key: str) -> None:
+    try:
+        cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, LOCKOUT_SECONDS)
+
+
+@router.post("/password-reset/request", auth=None, response=MessageSchema)
+def request_password_reset(request, payload: ResetRequestSchema):
+    # Ask an admin for a reset code. The answer is the same whether or not the account exists,
+    # so it cannot be used to find out who has one.
+    user = _find_account(payload.username)
+    if user is not None:
+        AccountRequest.objects.update_or_create(user=user, kind=AccountRequest.Kind.PASSWORD_RESET)
+    return {
+        "detail": "Your request was sent. An admin will give you a reset code, by email or in "
+        "person, if an account has that username."
+    }
+
+
+@router.post(
+    "/password-reset",
+    auth=None,
+    response={200: UserSchema, 400: FieldErrorSchema, 429: MessageSchema},
+)
+def reset_password(request, payload: PasswordResetSchema):
+    # Set a new password with the one-time code an admin gave out, and sign in
+    user = _find_account(payload.username)
+    key = _throttle_key(user.username if user else payload.username.strip().lower())
+    if cache.get(key, 0) >= MAX_FAILED_LOGINS:
+        raise HttpError(429, "Too many failed attempts. Try again in a few minutes.")
+    if user is None or not reset_code_matches(user, payload.code):
+        _count_failure(key)
+        return Status(
+            400,
+            {
+                "detail": "That username and reset code do not match, or the code has expired. "
+                "Ask an admin for a new one.",
+                "field": "code",
+            },
+        )
+    problem = _password_problem(payload.new_password, payload.confirm_password, user)
+    if problem:
+        field = "confirm_password" if "do not match" in problem else "new_password"
+        return Status(400, {"detail": problem, "field": field})
+    user.set_password(payload.new_password)
+    user.save(update_fields=["password"])
+    PasswordResetCode.objects.filter(user=user).delete()
+    AccountRequest.objects.filter(user=user, kind=AccountRequest.Kind.PASSWORD_RESET).delete()
     cache.delete(key)
     login(request, user)
     return _user_payload(user)
@@ -172,6 +329,7 @@ def usage(request):
         input=Sum("input_tokens"), output=Sum("output_tokens"), cost=Sum("cost_usd")
     )
     month = runs.filter(created_at__gte=month_start).aggregate(cost=Sum("cost_usd"))
+    asked = AccountRequest.objects.filter(user=request.user, kind=AccountRequest.Kind.USAGE).first()
     return {
         "projects": Project.objects.filter(owner=request.user).count(),
         "runs": runs.count(),
@@ -183,7 +341,26 @@ def usage(request):
         "limit_usd": float(request.user.usage_limit_usd),
         "spent_usd": float(request.user.spent_usd),
         "remaining_usd": float(remaining_usd(request.user)),
+        "requested_usd": float(asked.amount_usd) if asked and asked.amount_usd else None,
+        "requested_at": asked.created_at if asked else None,
     }
+
+
+@router.post("/usage-request", auth=session_auth, response=MessageSchema)
+def request_more_usage(request, payload: UsageRequestSchema):
+    # Ask an admin for more usage; asking again replaces the amount
+    AccountRequest.objects.update_or_create(
+        user=request.user,
+        kind=AccountRequest.Kind.USAGE,
+        defaults={"amount_usd": payload.amount_usd},
+    )
+    return {"detail": f"Asked for ${payload.amount_usd:.2f} more. An admin will look at it."}
+
+
+@router.delete("/usage-request", auth=session_auth, response=MessageSchema)
+def withdraw_usage_request(request):
+    AccountRequest.objects.filter(user=request.user, kind=AccountRequest.Kind.USAGE).delete()
+    return {"detail": "Request withdrawn."}
 
 
 def _delete_projects(user: User) -> int:
