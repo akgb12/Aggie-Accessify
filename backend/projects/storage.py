@@ -12,7 +12,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.files import File
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Max, Sum
 from django.utils import timezone
 
@@ -65,6 +65,18 @@ def scratch_dir(name: str) -> Iterator[Path]:
         shutil.rmtree(root, ignore_errors=True)
 
 
+@contextmanager
+def file_lock(project_id: object, path: str) -> Iterator[None]:
+    # Saves and deletes of one file take turns (an upload sent twice, a second tab), so the
+    # stored copy and the record of it always agree. Other files are not held up.
+    digest = hashlib.sha256(f"{project_id}/{path}".encode()).digest()
+    key = int.from_bytes(digest[:8], "big", signed=True)
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [key])
+        yield
+
+
 def save_project_file(
     project: Project,
     relative_path: str,
@@ -72,6 +84,11 @@ def save_project_file(
 ) -> ProjectFile:
     # Replace one project file through Django storage, keeping what it held before as a version
     safe_path = validate_relative_path(relative_path)
+    with file_lock(project.id, safe_path):
+        return _save_project_file(project, safe_path, content)
+
+
+def _save_project_file(project: Project, safe_path: str, content: BinaryIO) -> ProjectFile:
     storage_path = project_storage_path(project.id, safe_path)
     existing = ProjectFile.objects.filter(project=project, path=safe_path).first()
     if existing is not None:
@@ -345,13 +362,14 @@ def delete_project_files(project: Project) -> None:
 def delete_project_file(project: Project, relative_path: str) -> bool:
     # Delete one project input from storage and the database
     safe_path = validate_relative_path(relative_path)
-    storage_path = project_storage_path(project.id, safe_path)
-    if default_storage.exists(storage_path):
-        default_storage.delete(storage_path)
-    for project_file in ProjectFile.objects.filter(project=project, path=safe_path):
-        delete_versions(project_file)
-    deleted, _ = ProjectFile.objects.filter(project=project, path=safe_path).delete()
-    return deleted > 0
+    with file_lock(project.id, safe_path):
+        storage_path = project_storage_path(project.id, safe_path)
+        if default_storage.exists(storage_path):
+            default_storage.delete(storage_path)
+        for project_file in ProjectFile.objects.filter(project=project, path=safe_path):
+            delete_versions(project_file)
+        deleted, _ = ProjectFile.objects.filter(project=project, path=safe_path).delete()
+        return deleted > 0
 
 
 def upload_run_folder(run_id: object, folder: Path, skip: tuple[str, ...] = ()) -> int:
