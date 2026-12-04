@@ -11,8 +11,14 @@ import ProjectPage from './pages/ProjectPage'
 import ProjectsPage from './pages/ProjectsPage'
 import RunRedirect from './pages/RunRedirect'
 
-// The editor is the largest page, so its code loads only when a project is opened
+// The editor is the largest page, so its code loads only when a project is opened; the admin
+// page loads only for admins who open it
 const EditorPage = lazy(() => import('./pages/EditorPage'))
+const AdminPage = lazy(() => import('./pages/AdminPage'))
+
+const NAV_LINK = 'flex h-9 items-center rounded-md px-3 text-sm font-semibold'
+const NAV_CURRENT = 'bg-slate-100 text-slate-900'
+const NAV_OTHER = 'text-slate-700 hover:bg-slate-100'
 
 function ProjectsNavLink() {
   // Projects stays current inside a project and its editor, since that is where they live
@@ -22,12 +28,17 @@ function ProjectsNavLink() {
     <NavLink
       to="/"
       aria-current={current ? 'page' : undefined}
-      className={cx(
-        'flex h-9 items-center rounded-md px-3 text-sm font-semibold',
-        current ? 'bg-slate-100 text-slate-900' : 'text-slate-700 hover:bg-slate-100',
-      )}
+      className={cx(NAV_LINK, current ? NAV_CURRENT : NAV_OTHER)}
     >
       Projects
+    </NavLink>
+  )
+}
+
+function AdminNavLink() {
+  return (
+    <NavLink to="/admin" className={({ isActive }) => cx(NAV_LINK, isActive ? NAV_CURRENT : NAV_OTHER)}>
+      Admin
     </NavLink>
   )
 }
@@ -49,6 +60,8 @@ export default function App() {
           {user && (
             <nav aria-label="Main" className="flex items-center gap-1">
               <ProjectsNavLink />
+              {/* Only admins see the link; the server refuses everyone else regardless */}
+              {user.role === 'admin' && <AdminNavLink />}
             </nav>
           )}
           {user && (
@@ -93,6 +106,20 @@ export default function App() {
               }
             />
             <Route path="/runs/:id" element={<RunRedirect />} />
+            <Route
+              path="/admin"
+              element={
+                user.role === 'admin' ? (
+                  <PageContainer>
+                    <Suspense fallback={<Skeleton className="h-40" />}>
+                      <AdminPage />
+                    </Suspense>
+                  </PageContainer>
+                ) : (
+                  <NotFoundPage />
+                )
+              }
+            />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         )}
