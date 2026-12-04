@@ -1,12 +1,13 @@
 import { Database, Gauge, Palette, SlidersHorizontal, UserRound } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
-import { formatUsd, fullName, limitUsedPercent, passwordProblem } from '../account'
+import { formatUsd, fullName, limitUsedPercent, parseDollars, passwordProblem } from '../account'
 import { applyAppearance, cleanAppearance } from '../appearance'
 import { useAuth, useUser } from '../authContext'
 import { errorMessage } from '../errors'
+import { relativeTime } from '../format'
 import type { Usage } from '../types'
 import { cx } from './classes'
 import ConfirmDialog from './ConfirmDialog'
@@ -244,6 +245,11 @@ function Account({ onClose }: { onClose: () => void }) {
         <Row label="Username" description="Your TAMU username. It cannot be changed.">
           <span className="font-mono text-sm text-slate-700">{user.username}</span>
         </Row>
+        {user.email && (
+          <Row label="Email" description="Your TAMU email. You can also sign in with it.">
+            <span className="text-sm text-slate-700">{user.email}</span>
+          </Row>
+        )}
         <form onSubmit={saveName} className="space-y-3 py-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField label="First name" value={first} onChange={(e) => setFirst(e.target.value)} autoComplete="given-name" />
@@ -352,12 +358,13 @@ function UsageTab() {
   const [usage, setUsage] = useState<Usage | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api
       .usage()
       .then(setUsage)
       .catch((e) => setError(errorMessage(e)))
   }, [])
+  useEffect(load, [load])
 
   const stats = usage
     ? [
@@ -374,6 +381,7 @@ function UsageTab() {
       {error && <Alert tone="danger">{error}</Alert>}
       {!usage && !error && <Skeleton className="h-40" />}
       {usage && <UsageLimit usage={usage} />}
+      {usage && <MoreUsage usage={usage} onChange={load} />}
       {usage && (
         <dl className="divide-y divide-slate-100">
           {stats.map(([label, value]) => (
@@ -426,5 +434,119 @@ function UsageLimit({ usage }: { usage: Usage }) {
         </p>
       )}
     </div>
+  )
+}
+
+function MoreUsage({ usage, onChange }: { usage: Usage; onChange: () => void }) {
+  const [asking, setAsking] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function withdraw() {
+    setError(null)
+    try {
+      setMessage((await api.withdrawUsageRequest()).detail)
+      onChange()
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  return (
+    <div className="space-y-3 border-t border-slate-200 py-4">
+      {usage.requested_usd !== null ? (
+        <Alert
+          tone="info"
+          title={`You asked for ${formatUsd(usage.requested_usd)} more`}
+          action={
+            <div className="flex shrink-0 gap-1">
+              <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
+                Change
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void withdraw()}>
+                Withdraw
+              </Button>
+            </div>
+          }
+        >
+          {usage.requested_at ? `Sent ${relativeTime(usage.requested_at)}. ` : ''}An admin will look at it and add to your
+          limit.
+        </Alert>
+      ) : (
+        <Row label="Need more?" description="Ask an admin to add to your usage limit.">
+          <Button onClick={() => setAsking(true)}>Request more usage</Button>
+        </Row>
+      )}
+      {message && <Alert tone="success">{message}</Alert>}
+      {error && <Alert tone="danger">{error}</Alert>}
+      {asking && (
+        <RequestUsageDialog
+          usage={usage}
+          onClose={() => setAsking(false)}
+          onSent={() => {
+            setMessage(null)
+            onChange()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function RequestUsageDialog({
+  usage,
+  onClose,
+  onSent,
+}: {
+  usage: Usage
+  onClose: () => void
+  onSent: () => void
+}) {
+  const [amount, setAmount] = useState(usage.requested_usd ? usage.requested_usd.toFixed(2) : '')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    const dollars = parseDollars(amount)
+    if (dollars === null || dollars > 500) {
+      setProblem('Enter an amount in dollars between $0.01 and $500, such as 10.')
+      return
+    }
+    setBusy(true)
+    try {
+      await api.requestUsage(dollars)
+      onSent()
+      onClose()
+    } catch (e) {
+      setProblem(errorMessage(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Request more usage" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-5 px-6 pb-6 pt-4" noValidate>
+        <p className="text-sm text-slate-700">
+          You have {formatUsd(usage.remaining_usd)} left of {formatUsd(usage.limit_usd)}. How much more do you need? A
+          deck usually costs between $0.20 and $0.50.
+        </p>
+        <TextField
+          label="Amount needed, in dollars"
+          inputMode="decimal"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          placeholder="10.00"
+          error={problem}
+          autoFocus
+        />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={busy}>
+            {usage.requested_usd !== null ? 'Update request' : 'Send request'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
