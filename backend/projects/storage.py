@@ -13,7 +13,7 @@ from django.conf import settings
 from django.core.files import File
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Sum
 from django.utils import timezone
 
 from a11y_pipeline.bundle.unzip import safe_extract_zip
@@ -246,16 +246,55 @@ def _write(key: str, content: bytes) -> None:
         raise RuntimeError("Storage changed the requested version path")
 
 
+# What one account may keep: the largest single file, and every version of every file in all
+# of its projects together. The server's disk is shared by everyone, so no one can fill it.
+MAX_FILE_BYTES = 100 * 1024 * 1024
+MAX_ACCOUNT_BYTES = 1024 * 1024 * 1024
+MAX_PROJECT_FILES = 1000
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / (1024 * 1024):.0f} MB"
+
+
+def account_bytes(project: Project) -> int:
+    # Everything stored for the project owner's files, every version included
+    total = FileVersion.objects.filter(project_file__project__owner_id=project.owner_id).aggregate(
+        total=Sum("size")
+    )["total"]
+    return total or 0
+
+
+def check_room(project: Project, sizes: dict[str, int]) -> None:
+    # Refuse files, by path and size, that are too big or would not fit in the account
+    for path, size in sizes.items():
+        if size > MAX_FILE_BYTES:
+            raise ValueError(
+                f"{PurePosixPath(path).name} is over {_megabytes(MAX_FILE_BYTES)}, the most one "
+                "file can be."
+            )
+    known = set(project.files.values_list("path", flat=True))
+    if len(known | set(sizes)) > MAX_PROJECT_FILES:
+        raise ValueError(f"A project can hold up to {MAX_PROJECT_FILES} files.")
+    if account_bytes(project) + sum(sizes.values()) > MAX_ACCOUNT_BYTES:
+        raise ValueError(
+            f"This would take your account past its {_megabytes(MAX_ACCOUNT_BYTES)} of storage. "
+            "Delete projects or files you no longer need, or ask an admin."
+        )
+
+
 def upload_project_files(project: Project, uploads: list[object]) -> list[ProjectFile]:
     # Save a zip bundle or multiple individual uploads
     if not uploads:
         raise ValueError("At least one file is required")
     if len(uploads) == 1 and str(uploads[0].name).lower().endswith(".zip"):
         return _upload_zip(project, uploads[0])
-    saved: list[ProjectFile] = []
     for upload in uploads:
         if str(upload.name).lower().endswith(".zip"):
             raise ValueError("A zip archive must be uploaded by itself")
+    check_room(project, {str(upload.name): int(upload.size) for upload in uploads})
+    saved: list[ProjectFile] = []
+    for upload in uploads:
         saved.append(save_project_file(project, str(upload.name), upload))
     return saved
 
@@ -269,6 +308,7 @@ def save_missing_slot(project: Project, slot: str, upload: object) -> ProjectFil
         suffix = PurePosixPath(upload_name).suffix
         if suffix:
             destination = f"{safe_slot}{suffix}"
+    check_room(project, {destination: int(upload.size)})
     return save_project_file(project, destination, upload)
 
 
@@ -380,6 +420,7 @@ def delete_prefix(prefix: str) -> None:
 
 def _upload_zip(project: Project, upload: object) -> list[ProjectFile]:
     # Extract one archive with the pipeline safety checks
+    check_room(project, {str(upload.name): int(upload.size)})
     with scratch_dir("upload") as root:
         archive_path = root / "upload.zip"
         with archive_path.open("wb") as archive:
@@ -387,6 +428,7 @@ def _upload_zip(project: Project, upload: object) -> list[ProjectFile]:
                 archive.write(chunk)
         extracted_root = root / "extracted"
         paths = safe_extract_zip(archive_path, extracted_root)
+        check_room(project, {path: (extracted_root / path).stat().st_size for path in paths})
         saved: list[ProjectFile] = []
         for path in paths:
             with (extracted_root / path).open("rb") as source:

@@ -47,7 +47,7 @@ class SourceTextSchema(Schema):
 
 
 class SourceEditSchema(Schema):
-    path: str
+    path: str = Field(min_length=1, max_length=1024)
     text: str
     # The version the text was loaded from; a save on top of a newer one is refused
     base_version_id: UUID
@@ -63,8 +63,8 @@ class ProjectSchema(Schema):
 
 class RunCreateSchema(Schema):
     effort: Literal["baseline", "low", "medium", "high"]
-    main_file: str | None = None
-    seed_weak: str | None = None
+    main_file: str | None = Field(default=None, max_length=1024)
+    seed_weak: str | None = Field(default=None, max_length=256)
     # Ask the model again for everything instead of reusing earlier answers
     fresh: bool = False
 
