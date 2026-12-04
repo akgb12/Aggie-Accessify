@@ -117,6 +117,16 @@ The model's API key and the database password never go to GitHub. They live only
 `.deploy/current` and `.deploy/previous` on the server name the live release and the one
 before it.
 
+## Accounts and admins
+
+Signing up needs a one-time access code, which an admin makes on the app's Admin page. That page
+also lists accounts, adds to their usage limits, makes password reset codes and records what the
+model key holds. The first admin is made on the server, from the repository root:
+
+```bash
+docker compose --env-file production.env exec api python backend/manage.py set_role <username> admin
+```
+
 ## The database and its backups
 
 The `db` container keeps its data in the `db-data` volume and answers only to the other
