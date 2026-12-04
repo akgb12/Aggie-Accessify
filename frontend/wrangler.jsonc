@@ -17,4 +17,7 @@
   "vars": {
     "BACKEND_ORIGIN": "https://aggie-accessify.northcentralus.cloudapp.azure.com"
   }
+  // ORIGIN_KEY is a secret, never written here: `npx wrangler secret put ORIGIN_KEY`, with the
+  // same value as ORIGIN_KEY in the server's production.env. The Worker sends it on every /api
+  // request so the server only answers requests that came through this site.
 }
