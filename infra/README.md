@@ -152,6 +152,17 @@ projects and 25 runs waiting or running. Sign-in, reset codes and sign-up are li
 account and per address. The numbers are at the top of `backend/projects/storage.py`,
 `backend/projects/api.py` and `backend/accounts/api.py`.
 
+## Many people at once
+
+`WORKER_COUNT` workers (two by default) each work on one file at a time, taking turns from one
+shared queue. Each run waits with a lower priority for every run its owner already has going,
+so people take turns: one person's folder of decks does not hold up the next person's single
+file. A waiting run shows how many files are ahead of it and can be stopped; a working run that
+is stopped makes no more model calls and finishes with what it has. Starting a file that is
+already waiting or being worked on follows that run instead of starting another. The model sees
+up to `WORKER_COUNT` x `MODEL_CONCURRENCY` calls at once, so keep that within the key's rate
+limit; each worker may use up to 1.4 GB of memory.
+
 ## When requests go wrong
 
 Every API answer is JSON with a readable `detail`, errors included, and carries an
