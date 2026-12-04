@@ -5,6 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.db.models import Count, QuerySet
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
@@ -17,6 +18,7 @@ from a11y_pipeline.bundle.mainfile import HTML_SUFFIXES
 from accounts.api import session_auth
 from accounts.usage import RESERVATION_HOURS, limit_message, remaining_usd
 from projects.models import FileVersion, Project, ProjectFile, Run
+from projects.queue import ACTIVE, enqueue_run, priority_for, runs_ahead
 from projects.schemas import (
     ErrorSchema,
     FileVersionSchema,
@@ -48,7 +50,6 @@ from projects.storage import (
     validate_relative_path,
     version_storage_path,
 )
-from projects.tasks import run_pipeline_task
 
 router = Router(auth=session_auth)
 
@@ -141,6 +142,8 @@ def _run_payload(run: Run) -> dict[str, object]:
         "output_tokens": run.output_tokens,
         "cost_usd": run.cost_usd,
         "error_message": run.error_message,
+        "queue_position": runs_ahead(run),
+        "stop_requested": run.stop_requested,
         **_run_versions(run),
     }
 
@@ -477,20 +480,62 @@ def _require_room_in_queue(request, adding: int) -> None:
 def _queue_run(
     project: Project, effort: str, main_file: str, seed_weak: str | None, fresh: bool
 ) -> Run:
+    # One run per file at a time: starting a file that is already waiting or being worked on (a
+    # double click, a second tab, Start all beside a single start) follows that run instead of
+    # paying for the same work twice
     provider = os.getenv("MODEL_PROVIDER", "fake").strip().lower() or "fake"
-    run = Run(
-        project=project,
-        effort=effort,
-        main_file=main_file,
-        seed_weak=seed_weak,
-        model_provider=provider,
-        fresh=fresh,
-    )
-    run.storage_prefix = f"runs/{run.id}"
-    run.save()
-    run_pipeline_task.enqueue(str(run.id))
+    with transaction.atomic():
+        # Locking the project makes starts of its files take turns here
+        Project.objects.select_for_update().filter(pk=project.pk).first()
+        existing = Run.objects.filter(
+            project=project, main_file=main_file, status__in=ACTIVE
+        ).first()
+        if existing is not None:
+            return existing
+        run = Run(
+            project=project,
+            effort=effort,
+            main_file=main_file,
+            seed_weak=seed_weak,
+            model_provider=provider,
+            fresh=fresh,
+            queue_priority=priority_for(project.owner_id),
+        )
+        run.storage_prefix = f"runs/{run.id}"
+        run.save()
+    enqueue_run(run)
     run.refresh_from_db()
     return run
+
+
+@router.post("/runs/{run_id}/stop", response={200: RunSchema, 404: ErrorSchema, 409: ErrorSchema})
+def stop_run(request, run_id: UUID):
+    # A waiting run is taken out of the queue; a working one stops calling the model and
+    # finishes with what it has done, which is kept and paid for as usual
+    run = _owned_run(request, run_id)
+    with transaction.atomic():
+        run = Run.objects.select_for_update().get(pk=run.pk)
+        if run.status == Run.Status.QUEUED:
+            run.status = Run.Status.FAILED
+            run.finished_at = timezone.now()
+            run.stop_reason = "stopped"
+            run.error_message = "Stopped before it started."
+            run.stop_requested = True
+            run.save(
+                update_fields=[
+                    "status",
+                    "finished_at",
+                    "stop_reason",
+                    "error_message",
+                    "stop_requested",
+                ]
+            )
+        elif run.status == Run.Status.RUNNING:
+            run.stop_requested = True
+            run.save(update_fields=["stop_requested"])
+        else:
+            raise HttpError(409, "This run has already finished.")
+    return _run_payload(run)
 
 
 @router.get("/runs/{run_id}", response={200: RunSchema, 404: ErrorSchema})

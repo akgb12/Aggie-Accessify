@@ -93,6 +93,9 @@ class RunSchema(Schema):
     output_tokens: int
     cost_usd: Decimal
     error_message: str
+    # How many waiting runs, anyone's, start before this one; None once it has started
+    queue_position: int | None
+    stop_requested: bool
     input_version: int | None
     output_version: int | None
     version_outcome: Literal["", "saved", "saved_not_current", "unchanged", "not_saved"]
