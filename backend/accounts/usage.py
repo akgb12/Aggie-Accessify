@@ -35,11 +35,22 @@ def limit_message(user: User) -> str:
     )
 
 
+class RunNotWaiting(Exception):
+    # The run was stopped, or deleted with its project, before a worker got to it
+    pass
+
+
 def reserve_run_budget(run: Run, effort_cap: Decimal) -> Decimal | None:
     # Give a starting run as much of its owner's remaining limit as its effort allows and mark
     # it running. None when the project has no owner, so there is no limit to apply.
     owner_id = run.project.owner_id
     with transaction.atomic():
+        # Only a run still waiting starts, and only once, however many workers are looking
+        waiting = Run.objects.select_for_update().filter(
+            pk=run.pk, status=Run.Status.QUEUED, stop_requested=False
+        )
+        if not waiting.exists():
+            raise RunNotWaiting(str(run.pk))
         if owner_id is None:
             granted = None
         else:

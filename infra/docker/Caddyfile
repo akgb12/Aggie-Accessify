@@ -1,10 +1,36 @@
 # The one way into the server. Given a domain name in SITE_ADDRESS, Caddy gets and renews its
 # HTTPS certificate on its own; without one it serves plain HTTP on port 80 (local runs).
+{
+	servers {
+		# A client that trickles its request in, or holds a connection open doing nothing, is let
+		# go instead of keeping the app waiting. Bodies get long enough for a 100 MB upload on a
+		# slow connection.
+		timeouts {
+			read_header 15s
+			read_body 10m
+			write 10m
+			idle 2m
+		}
+		max_header_size 32KB
+	}
+}
+
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
 	handle /api/* {
-		reverse_proxy api:8000
+		# One file at a time, never larger than the app accepts (Cloudflare allows 100 MB)
+		request_body {
+			max_size 110MB
+		}
+		reverse_proxy api:8000 {
+			# The app is on this machine: it answers at once or is down, and nothing it does in a
+			# request takes minutes (runs happen in the worker)
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 3m
+			}
+		}
 	}
 
 	# The built app; any other path is one of its pages, so it gets index.html
@@ -16,9 +42,14 @@
 		file_server
 	}
 
+	# The same protections the Worker's _headers file gives the app, for when it is opened here
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Cross-Origin-Opener-Policy same-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 }

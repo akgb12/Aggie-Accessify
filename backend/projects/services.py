@@ -1,7 +1,10 @@
+from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from django.core.files.storage import default_storage
+from django.db.models import Q
+from django.utils import timezone
 
 from a11y_pipeline.adapters import adapter_name_for, get_adapter
 from a11y_pipeline.bundle.bundle import Bundle
@@ -17,6 +20,7 @@ from a11y_pipeline.bundle.mainfile import (
 )
 from a11y_pipeline.runs.outputs import OUTPUTS_VERSION
 from projects.models import Project, Run
+from projects.queue import REFRESH_PRIORITY
 from projects.storage import (
     delete_prefix,
     delete_project_files,
@@ -41,6 +45,8 @@ DOWNLOADABLE_ARTIFACTS = {
     "report.html",
 }
 # What a finished Beamer run offers; PowerPoint runs list their own outputs in the manifest
+# Bringing a run up to date takes seconds; one still marked as updating after this was cut off
+REFRESH_GIVE_UP = timedelta(minutes=15)
 BEAMER_OUTPUTS = [
     {"label": "Tagged PDF", "path": "output/tagged.pdf"},
     {"label": "Updated project (.zip)", "path": "output/updated_project.zip"},
@@ -177,11 +183,18 @@ def start_refresh_if_outdated(run: Run) -> bool:
     # earlier work gains new downloads without running the model again. True while updating.
     if run.status != Run.Status.SUCCEEDED or run.outputs_version >= OUTPUTS_VERSION:
         return False
-    claimed = Run.objects.filter(
-        id=run.id, refreshing=False, outputs_version__lt=OUTPUTS_VERSION
-    ).update(refreshing=True)
+    # Only one request starts it, however many open the run at once. One started long ago was
+    # cut off (its worker stopped) and is started again rather than shown as updating forever.
+    now = timezone.now()
+    stale = Q(refreshing=True, refresh_started_at__lt=now - REFRESH_GIVE_UP)
+    stale |= Q(refreshing=True, refresh_started_at__isnull=True)
+    claimed = (
+        Run.objects.filter(id=run.id, outputs_version__lt=OUTPUTS_VERSION)
+        .filter(Q(refreshing=False) | stale)
+        .update(refreshing=True, refresh_started_at=now)
+    )
     if claimed:
-        refresh_run_outputs_task.enqueue(str(run.id))
+        refresh_run_outputs_task.using(priority=REFRESH_PRIORITY).enqueue(str(run.id))
     run.refresh_from_db(fields=["refreshing", "outputs_version"])
     return run.refreshing
 

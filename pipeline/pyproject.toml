@@ -16,7 +16,7 @@ dependencies = [
     "markdown-it-py>=3,<5",
     "mdit-py-plugins>=0.4",
     "pikepdf",
-    "pillow",
+    "pillow>=13.0.0",
     "pydantic>=2",
     "pydantic-settings",
     "pylatexenc>=2.10,<3",

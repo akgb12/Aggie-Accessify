@@ -26,7 +26,7 @@ def test_verapdf_uses_ua1_json_and_reports_rule_rate(
     # Parse configured veraPDF validation results
     calls: list[list[str]] = []
 
-    def fake_run(command, capture_output, check, text):
+    def fake_run(command, capture_output, check, text, timeout):
         # Capture one optional checker command
         calls.append(command)
         return subprocess.CompletedProcess(

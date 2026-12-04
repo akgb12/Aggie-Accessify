@@ -278,7 +278,9 @@ export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cx('animate-pulse rounded-lg bg-slate-100', className)} />
 }
 
-export function RunStatusBadge({ status }: { status: string }) {
+export function RunStatusBadge({ status, stopReason }: { status: string; stopReason?: string }) {
+  // A run someone stopped did not fail
+  if (status === 'failed' && stopReason === 'stopped') return <Badge tone="neutral">Stopped</Badge>
   const tones: Record<string, Tone> = {
     queued: 'neutral',
     running: 'info',

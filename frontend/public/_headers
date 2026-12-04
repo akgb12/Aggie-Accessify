@@ -1,0 +1,13 @@
+# Security headers on every page and file of the app, applied by Cloudflare's static assets
+# (the /api responses get theirs in worker/index.ts). The app loads its scripts, styles and
+# fonts only from this site; style attributes and the document previews' own styles need
+# 'unsafe-inline' for styles. A preview (srcdoc) inherits this policy, so the uploaded pages
+# it shows can never fetch anything from elsewhere.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin

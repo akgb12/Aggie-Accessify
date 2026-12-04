@@ -1,9 +1,9 @@
+import logging
 import re
 from typing import Any
 
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
-from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
@@ -12,6 +12,7 @@ from django.utils import timezone
 from ninja import Router, Status
 from ninja.errors import HttpError
 from ninja.security import SessionAuth
+from ninja.utils import check_csrf
 
 from accounts.codes import (
     drop_expired_access_codes,
@@ -41,16 +42,39 @@ from accounts.schemas import (
     UsageSchema,
     UserSchema,
 )
+from accounts.throttle import client_ip, count, forget, over_limit
 from accounts.usage import remaining_usd
 from projects.models import Project, Run
 from projects.services import delete_project_completely
 
+logger = logging.getLogger(__name__)
 router = Router(tags=["accounts"])
 session_auth = SessionAuth()
 
+
+class FromTheApp:
+    # For what anyone may do signed out (sign in, sign up, reset a password): the request must
+    # still come from the app's own pages, with the CSRF token it was given, so another site
+    # cannot sign a visitor in or out behind their back
+    def __call__(self, request):
+        if check_csrf(request) is not None:
+            raise HttpError(403, "This page is out of date. Reload it and try again.")
+        return True
+
+
+from_the_app = FromTheApp()
+
 USERNAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
-MAX_FAILED_LOGINS = 5
 LOCKOUT_SECONDS = 15 * 60
+# Failed tries one account may take before it is locked for a while
+MAX_FAILED_LOGINS = 5
+# What one address may try, across all accounts, before it waits: wrong passwords and reset
+# codes, sign-up attempts (which also say whether a username is taken), and reset requests
+MAX_FAILED_LOGINS_PER_ADDRESS = 30
+MAX_SIGN_UPS_PER_ADDRESS = 30
+SIGN_UP_SECONDS = 60 * 60
+MAX_RESET_REQUESTS_PER_ADDRESS = 5
+TOO_MANY = "Too many attempts. Try again in a few minutes."
 
 
 def _user_payload(user: User) -> dict[str, Any]:
@@ -78,8 +102,28 @@ def _password_problem(password: str, confirm: str, user: User | None = None) -> 
     return None
 
 
-def _throttle_key(username: str) -> str:
-    return f"login-failures:{username}"
+def _check_attempts(request, username: str) -> None:
+    # Refuse a sign-in or reset once the account or the address has failed too often
+    if over_limit("sign-in", username, MAX_FAILED_LOGINS):
+        raise HttpError(429, "Too many failed attempts. Try again in a few minutes.")
+    if over_limit("sign-in-address", client_ip(request), MAX_FAILED_LOGINS_PER_ADDRESS):
+        raise HttpError(429, TOO_MANY)
+
+
+def _count_failure(request, username: str) -> None:
+    address = client_ip(request)
+    failures = count("sign-in", username, LOCKOUT_SECONDS)
+    count("sign-in-address", address, LOCKOUT_SECONDS)
+    if failures == MAX_FAILED_LOGINS:
+        logger.warning("Locked %s for a while after %d failed tries", username, failures)
+
+
+def _count_sign_up(request) -> None:
+    # Each sign-up step counts, so usernames cannot be checked one after another
+    address = client_ip(request)
+    if over_limit("sign-up-address", address, MAX_SIGN_UPS_PER_ADDRESS):
+        raise HttpError(429, TOO_MANY)
+    count("sign-up-address", address, SIGN_UP_SECONDS)
 
 
 @router.get("/csrf", auth=None, response=MessageSchema)
@@ -140,11 +184,12 @@ def _field_error(problem: FieldProblem) -> Status:
 
 @router.post(
     "/register/check",
-    auth=None,
-    response={200: MessageSchema, 400: FieldErrorSchema, 409: FieldErrorSchema},
+    auth=from_the_app,
+    response={200: MessageSchema, 400: FieldErrorSchema, 409: FieldErrorSchema, 429: MessageSchema},
 )
 def check_registration(request, payload: RegisterDetailsSchema):
     # The first step of sign-up: are the details good enough to ask for an access code?
+    _count_sign_up(request)
     try:
         _check_details(payload)
     except FieldProblem as problem:
@@ -154,12 +199,13 @@ def check_registration(request, payload: RegisterDetailsSchema):
 
 @router.post(
     "/register",
-    auth=None,
-    response={201: UserSchema, 400: FieldErrorSchema, 409: FieldErrorSchema},
+    auth=from_the_app,
+    response={201: UserSchema, 400: FieldErrorSchema, 409: FieldErrorSchema, 429: MessageSchema},
 )
 def register(request, payload: RegisterSchema):
     # Create an account with an access code an admin gave out, which is then used up, and sign
     # it in
+    _count_sign_up(request)
     try:
         username, email, first_name, last_name = _check_details(payload)
     except FieldProblem as problem:
@@ -204,35 +250,34 @@ def _find_account(identifier: str) -> User | None:
 
 
 @router.post(
-    "/login", auth=None, response={200: UserSchema, 400: MessageSchema, 429: MessageSchema}
+    "/login",
+    auth=from_the_app,
+    response={200: UserSchema, 400: MessageSchema, 429: MessageSchema},
 )
 def sign_in(request, payload: LoginSchema):
     # Sign in with a username and password; repeated failures lock the username briefly
     account = _find_account(payload.username)
     username = account.username if account else payload.username.strip().lower()
-    key = _throttle_key(username)
-    if cache.get(key, 0) >= MAX_FAILED_LOGINS:
-        raise HttpError(429, "Too many failed attempts. Try again in a few minutes.")
+    _check_attempts(request, username)
     user = authenticate(request, username=username, password=payload.password)
     if user is None:
-        _count_failure(key)
+        _count_failure(request, username)
         raise HttpError(400, "Incorrect username or password.")
-    cache.delete(key)
+    forget("sign-in", username)
     login(request, user)
     return _user_payload(user)
 
 
-def _count_failure(key: str) -> None:
-    try:
-        cache.incr(key)
-    except ValueError:
-        cache.set(key, 1, LOCKOUT_SECONDS)
-
-
-@router.post("/password-reset/request", auth=None, response=MessageSchema)
+@router.post(
+    "/password-reset/request", auth=from_the_app, response={200: MessageSchema, 429: MessageSchema}
+)
 def request_password_reset(request, payload: ResetRequestSchema):
     # Ask an admin for a reset code. The answer is the same whether or not the account exists,
     # so it cannot be used to find out who has one.
+    address = client_ip(request)
+    if over_limit("reset-request-address", address, MAX_RESET_REQUESTS_PER_ADDRESS):
+        raise HttpError(429, TOO_MANY)
+    count("reset-request-address", address, SIGN_UP_SECONDS)
     user = _find_account(payload.username)
     if user is not None:
         AccountRequest.objects.update_or_create(user=user, kind=AccountRequest.Kind.PASSWORD_RESET)
@@ -244,17 +289,16 @@ def request_password_reset(request, payload: ResetRequestSchema):
 
 @router.post(
     "/password-reset",
-    auth=None,
+    auth=from_the_app,
     response={200: UserSchema, 400: FieldErrorSchema, 429: MessageSchema},
 )
 def reset_password(request, payload: PasswordResetSchema):
     # Set a new password with the one-time code an admin gave out, and sign in
     user = _find_account(payload.username)
-    key = _throttle_key(user.username if user else payload.username.strip().lower())
-    if cache.get(key, 0) >= MAX_FAILED_LOGINS:
-        raise HttpError(429, "Too many failed attempts. Try again in a few minutes.")
+    username = user.username if user else payload.username.strip().lower()
+    _check_attempts(request, username)
     if user is None or not reset_code_matches(user, payload.code):
-        _count_failure(key)
+        _count_failure(request, username)
         return Status(
             400,
             {
@@ -271,12 +315,12 @@ def reset_password(request, payload: PasswordResetSchema):
     user.save(update_fields=["password"])
     PasswordResetCode.objects.filter(user=user).delete()
     AccountRequest.objects.filter(user=user, kind=AccountRequest.Kind.PASSWORD_RESET).delete()
-    cache.delete(key)
+    forget("sign-in", username)
     login(request, user)
     return _user_payload(user)
 
 
-@router.post("/logout", auth=None, response=MessageSchema)
+@router.post("/logout", auth=from_the_app, response=MessageSchema)
 def sign_out(request):
     # End the session; fine to call when already signed out
     logout(request)
@@ -385,6 +429,8 @@ def delete_account(request, payload: PasswordConfirmSchema):
     user: User = request.user
     if not user.check_password(payload.password):
         raise HttpError(400, "Password is incorrect.")
+    if user.is_admin and not User.objects.filter(role=User.Role.ADMIN).exclude(pk=user.pk).exists():
+        raise HttpError(400, "Make someone else an admin before deleting the last admin account.")
     _delete_projects(user)
     logout(request)
     user.delete()

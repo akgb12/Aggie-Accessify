@@ -14,6 +14,7 @@ from a11y_pipeline.adapters.pdf.layout import Word
 # Glyphs a font gives no character for come out as control characters, which XML does not
 # allow; each becomes the replacement character so the word still counts as drawn
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+WORDS_TIMEOUT_SECONDS = 300
 
 
 class WordsError(RuntimeError):
@@ -22,12 +23,16 @@ class WordsError(RuntimeError):
 
 def read_words(pdf_path: Path, page_boxes: list[Bbox]) -> list[list[Word]]:
     # Words per page, in page coordinates with the bottom-left origin the drawing uses
-    completed = subprocess.run(
-        ["pdftotext", "-bbox", str(pdf_path), "-"],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+    try:
+        completed = subprocess.run(
+            ["pdftotext", "-bbox", str(pdf_path), "-"],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=WORDS_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise WordsError("pdftotext took too long") from error
     if completed.returncode != 0:
         detail = completed.stderr.strip() or completed.stdout.strip()
         raise WordsError(f"pdftotext failed: {detail}")

@@ -127,6 +127,52 @@ model key holds. The first admin is made on the server, from the repository root
 docker compose --env-file production.env exec api python backend/manage.py set_role <username> admin
 ```
 
+## Only through the Worker
+
+The server's own address answers too, which would let someone skip the Worker and what it adds.
+A shared secret, the origin key, closes that: the Worker sends it with every request it passes
+on, and the API refuses requests without it (its health check excepted). It also lets the API
+believe the visitor's address the Worker names, which the sign-in limits count by. Set it on the
+Worker first, then on the server, so nothing is refused in between:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"    # the key; keep it private
+cd frontend && npx wrangler secret put ORIGIN_KEY                # paste it when asked
+# on the server: add ORIGIN_KEY=<the key> to production.env, then
+docker compose --env-file production.env up -d api
+```
+
+Without it the app still works, but someone with the server's address can skip the Worker, and
+the sign-in limits apply to all visitors together, by the Worker's address.
+
+## Limits on what one account can do
+
+Each account can keep up to 1 GB of files (every version counted), up to 100 MB per file, 200
+projects and 25 runs waiting or running. Sign-in, reset codes and sign-up are limited per
+account and per address. The numbers are at the top of `backend/projects/storage.py`,
+`backend/projects/api.py` and `backend/accounts/api.py`.
+
+## Many people at once
+
+`WORKER_COUNT` workers (two by default) each work on one file at a time, taking turns from one
+shared queue. Each run waits with a lower priority for every run its owner already has going,
+so people take turns: one person's folder of decks does not hold up the next person's single
+file. A waiting run shows how many files are ahead of it and can be stopped; a working run that
+is stopped makes no more model calls and finishes with what it has. Starting a file that is
+already waiting or being worked on follows that run instead of starting another. The model sees
+up to `WORKER_COUNT` x `MODEL_CONCURRENCY` calls at once, so keep that within the key's rate
+limit; each worker may use up to 1.4 GB of memory.
+
+## When requests go wrong
+
+Every API answer is JSON with a readable `detail`, errors included, and carries an
+`X-Request-ID` header: Cloudflare's ray id when it came through the Worker. An unexpected error
+tells the person that id; find it in the logs with
+`docker compose --env-file production.env logs api | grep <id>`. Requests over 5 seconds are
+logged as slow. Caddy lets go of clients that send too slowly or sit idle, gunicorn refuses
+oversized request lines and headers and replaces each process after a couple of thousand
+requests, and one database query may run 30 seconds at most (`DB_STATEMENT_TIMEOUT_MS`).
+
 ## The database and its backups
 
 The `db` container keeps its data in the `db-data` volume and answers only to the other

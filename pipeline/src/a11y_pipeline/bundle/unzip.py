@@ -5,6 +5,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 DEFAULT_MAX_UNCOMPRESSED_SIZE = 200 * 1024 * 1024
 DEFAULT_MAX_FILES = 5_000
+# A deck or Word document is a zip whose XML parts are read whole into memory, so a small
+# upload must not expand into gigabytes. Pictures and video inside are already compressed.
+MAX_PACKAGE_SIZE = 1024 * 1024 * 1024
+MAX_PACKAGE_XML_SIZE = 100 * 1024 * 1024
 BUILD_SUFFIXES = {
     ".aux",
     ".log",
@@ -58,6 +62,18 @@ def _is_symlink(member: zipfile.ZipInfo) -> bool:
     # Detect links stored with Unix mode metadata
     mode = member.external_attr >> 16
     return stat.S_ISLNK(mode)
+
+
+def package_too_large(archive: zipfile.ZipFile) -> bool:
+    # Sizes are as the zip declares them; reading a member never yields more than that
+    members = archive.infolist()
+    if sum(member.file_size for member in members) > MAX_PACKAGE_SIZE:
+        return True
+    return any(
+        member.file_size > MAX_PACKAGE_XML_SIZE
+        for member in members
+        if member.filename.lower().endswith((".xml", ".rels"))
+    )
 
 
 def _tex_members(members: list[zipfile.ZipInfo]) -> set[str]:

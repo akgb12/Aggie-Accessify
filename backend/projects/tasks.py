@@ -1,11 +1,16 @@
 import json
 import logging
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 
+from django.db import connection
 from django.tasks import task
 from django.utils import timezone
 
+from a11y_pipeline.budget import BudgetExceeded
 from a11y_pipeline.bundle.mainfile import HTML_SUFFIXES, MARKDOWN_SUFFIXES
 from a11y_pipeline.cli import _model_client
 from a11y_pipeline.config import Settings
@@ -13,9 +18,10 @@ from a11y_pipeline.models.client import ModelClient, ModelRequest, ModelResponse
 from a11y_pipeline.orchestration.effort import dollar_cap
 from a11y_pipeline.runs.folder import RunBlockedError, run_to_folder
 from a11y_pipeline.runs.outputs import OUTPUTS_VERSION, refresh_run_outputs
-from accounts.usage import charge_run, limit_message, reserve_run_budget
+from accounts.usage import RunNotWaiting, charge_run, limit_message, reserve_run_budget
 from projects.models import Run
 from projects.storage import (
+    delete_prefix,
     download_run_files,
     materialize_project,
     scratch_dir,
@@ -42,10 +48,17 @@ REFRESH_INPUTS = [
 @task
 def run_pipeline_task(run_id: str) -> str:
     # Run one queued project through the complete pipeline in a scratch folder
-    run = Run.objects.select_related("project__owner").get(id=run_id)
+    run = Run.objects.select_related("project__owner").filter(id=run_id).first()
+    if run is None:
+        # Deleted with its project while it waited
+        return run_id
     pipeline_settings = Settings()
     # The run may spend what its effort allows, but never more than its owner has left
-    granted = reserve_run_budget(run, Decimal(str(dollar_cap(run.effort, pipeline_settings))))
+    try:
+        granted = reserve_run_budget(run, Decimal(str(dollar_cap(run.effort, pipeline_settings))))
+    except RunNotWaiting:
+        # Stopped while it waited, or already taken by another worker
+        return run_id
     if granted is not None and granted <= 0:
         run.status = Run.Status.FAILED
         run.finished_at = timezone.now()
@@ -62,27 +75,40 @@ def run_pipeline_task(run_id: str) -> str:
             materialize_project(run.project, bundle_root)
             meter = _SpendMeter(_model_client(pipeline_settings, fresh=run.fresh))
             try:
-                completed = run_to_folder(
-                    bundle_root,
-                    meter,
-                    pipeline_settings,
-                    effort=run.effort,
-                    main_file=run.main_file or None,
-                    seed_weak_element_id=run.seed_weak,
-                    output_root=output_root,
-                    max_cost_usd=float(granted) if granted is not None else None,
-                    known_descriptions=earlier_descriptions(run),
-                )
+                with _watch_for_stop(run.id, meter.stop):
+                    completed = run_to_folder(
+                        bundle_root,
+                        meter,
+                        pipeline_settings,
+                        effort=run.effort,
+                        main_file=run.main_file or None,
+                        seed_weak_element_id=run.seed_weak,
+                        output_root=output_root,
+                        max_cost_usd=float(granted) if granted is not None else None,
+                        known_descriptions=earlier_descriptions(run),
+                    )
             except RunBlockedError as error:
+                if not _still_there(run):
+                    return str(run.id)
                 upload_run_folder(run.id, error.folder.root, SKIPPED_RUN_FOLDERS)
                 _update_run_from_manifest(run, error.folder.root, Run.Status.BLOCKED)
                 charge_run(run)
+                _forget_if_deleted(run)
+                return str(run.id)
+            if not _still_there(run):
+                _charge_deleted_run(run, meter)
                 return str(run.id)
             upload_run_folder(run.id, completed.folder.root, SKIPPED_RUN_FOLDERS)
             _update_completed_run(run, completed.folder.root, completed)
             charge_run(run)
             _save_versions(run, completed.folder.root)
+            _forget_if_deleted(run)
     except Exception as error:
+        if not _still_there(run):
+            # Its project was deleted while it worked: nothing is left to record it on
+            _charge_deleted_run(run, meter)
+            delete_prefix(run.storage_prefix)
+            return str(run.id)
         if run.status == Run.Status.RUNNING:
             # A run that fails partway has still paid for the model calls it made
             run.status = Run.Status.FAILED
@@ -95,6 +121,24 @@ def run_pipeline_task(run_id: str) -> str:
     return str(run.id)
 
 
+def _still_there(run: Run) -> bool:
+    return Run.objects.filter(pk=run.pk).exists()
+
+
+def _forget_if_deleted(run: Run) -> None:
+    # A project deleted while its run was saving loses the files the run saved after it went
+    if not _still_there(run):
+        delete_prefix(run.storage_prefix)
+
+
+def _charge_deleted_run(run: Run, meter: "_SpendMeter | None") -> None:
+    # The model calls were made and paid for even though the project is gone
+    spent = Decimal(str(meter.spent_usd if meter is not None else 0))
+    if spent > 0:
+        run.cost_usd = spent
+        charge_run(run)
+
+
 def _save_versions(run: Run, root: Path) -> None:
     # The run's results stay available even if keeping them as a version fails
     try:
@@ -103,13 +147,53 @@ def _save_versions(run: Run, root: Path) -> None:
         logger.exception("Run %s output could not be kept as a file version", run.id)
 
 
+class RunStopped(BudgetExceeded):
+    # Asked to stop: the pipeline treats it as the budget running out, so it makes no more model
+    # calls and finishes with what it has
+    user_message = "Stopped. What was done before stopping is kept."
+
+
+# How often a working run looks for a request to stop
+STOP_CHECK_SECONDS = 2.0
+
+
+@contextmanager
+def _watch_for_stop(run_id: object, stop: threading.Event) -> Iterator[None]:
+    # One thread asks the database whether the run was asked to stop, so the threads making
+    # model calls never open database connections of their own
+    done = threading.Event()
+
+    def watch() -> None:
+        try:
+            while not done.wait(STOP_CHECK_SECONDS):
+                if Run.objects.filter(pk=run_id, stop_requested=True).exists():
+                    stop.set()
+                    return
+        except Exception:
+            logger.exception("Run %s could not check for a request to stop", run_id)
+        finally:
+            connection.close()
+
+    watcher = threading.Thread(target=watch, name=f"stop-watch-{run_id}", daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        done.set()
+        watcher.join(timeout=10)
+
+
 class _SpendMeter:
-    # Adds up what model calls cost, including calls that failed after they were billed
+    # Adds up what model calls cost, including calls that failed after they were billed, and
+    # makes no more once the run has been asked to stop
     def __init__(self, client: ModelClient) -> None:
         self.client = client
         self.spent_usd = 0.0
+        self.stop = threading.Event()
 
     def complete_structured(self, request: ModelRequest) -> ModelResponse:
+        if self.stop.is_set():
+            raise RunStopped("the run was asked to stop")
         try:
             response = self.client.complete_structured(request)
         except Exception as error:
@@ -143,6 +227,9 @@ def _update_completed_run(run: Run, root: Path, completed: object) -> None:
     run.output_tokens = int(totals.get("output_tokens", 0))
     run.cost_usd = Decimal(str(totals.get("cost_usd", 0)))
     run.outputs_version = int(manifest.get("outputs_version", 0))
+    if Run.objects.filter(pk=run.pk, stop_requested=True).exists():
+        run.stop_requested = True
+        run.stop_reason = "stopped"
     run.save()
 
 

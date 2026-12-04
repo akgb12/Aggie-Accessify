@@ -46,8 +46,9 @@ def run_verapdf(
             capture_output=True,
             check=False,
             text=True,
+            timeout=600,
         )
-    except OSError as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return VeraPdfResult(
             ran=True,
             passed=False,

@@ -36,7 +36,7 @@ export default function PagePanel({
         <p className="mt-1 text-sm text-slate-600">
           {lastRun ? (
             <span className="inline-flex flex-wrap items-center gap-2">
-              <RunStatusBadge status={lastRun.status} /> Last run {relativeTime(lastRun.created_at)}
+              <RunStatusBadge status={lastRun.status} stopReason={lastRun.stop_reason} /> Last run {relativeTime(lastRun.created_at)}
             </span>
           ) : (
             'Not made accessible yet. Your edits are saved first, then the run starts from them.'

@@ -1,13 +1,16 @@
-import { FileText, History, MousePointerClick, Presentation } from 'lucide-react'
+import { FileText, History, MousePointerClick, Presentation, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { api } from '../api'
 import { editorPath, whyNoTargets } from '../editorState'
+import { errorMessage } from '../errors'
 import { formatDuration, materialName, relativeTime } from '../format'
+import { progressTitle, queueNote, wasStopped } from '../runProgress'
 import { isFinished } from '../status'
 import type { Project, Run } from '../types'
 import TranslateForm from './TranslateForm'
-import { Alert, EmptyState, RunStatusBadge, Spinner } from './ui'
+import { Alert, Button, EmptyState, RunStatusBadge, Spinner } from './ui'
 import VersionHistory from './VersionHistory'
 
 function Elapsed({ since }: { since: string }) {
@@ -17,6 +20,32 @@ function Elapsed({ since }: { since: string }) {
     return () => clearInterval(timer)
   }, [])
   return <>{formatDuration(now - new Date(since).getTime())}</>
+}
+
+// Stopping a waiting run takes it out of the queue; a working one finishes with what it has
+function StopRun({ run }: { run: Run }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (run.stop_requested) return null
+  async function stop() {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.stopRun(run.id)
+    } catch (e) {
+      setError(errorMessage(e))
+      setBusy(false)
+    }
+    // The page shows the run stopping when it next checks on it
+  }
+  return (
+    <div className="mt-5">
+      <Button size="sm" icon={<Square aria-hidden className="h-4 w-4" />} loading={busy} onClick={() => void stop()}>
+        {run.status === 'queued' ? 'Stop, do not start it' : 'Stop and keep what is done'}
+      </Button>
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+    </div>
+  )
 }
 
 function Centered({ children }: { children: ReactNode }) {
@@ -73,13 +102,15 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
   }
 
   if (run && !isFinished(run.status)) {
+    const note = queueNote(run)
     return (
       <Centered>
-        <div role="status" aria-live="polite" className="text-center">
-          <Spinner className="mx-auto h-8 w-8 text-link" />
-          <p className="mt-4 text-lg font-semibold text-slate-900">
-            {run.status === 'queued' ? 'Waiting to start' : `Making ${materialName(file)} accessible`}
-          </p>
+        <div className="text-center">
+          <div role="status" aria-live="polite">
+            <Spinner className="mx-auto h-8 w-8 text-link" />
+            <p className="mt-4 text-lg font-semibold text-slate-900">{progressTitle(run, materialName(file))}</p>
+            {note && <p className="mt-1 text-sm font-medium text-slate-800">{note}</p>}
+          </div>
           <p className="mt-1 text-sm text-slate-600">
             Describing figures, fixing headings, titles and reading order, and checking that nothing visible changed.
             Large files take a few minutes. You can leave this page and come back.
@@ -89,8 +120,9 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
           </div>
           <p className="mt-3 text-sm text-slate-600">
             <span className="capitalize">{run.effort}</span> effort · <Elapsed since={run.started_at ?? run.created_at} />{' '}
-            elapsed
+            {run.status === 'queued' ? 'waiting' : 'elapsed'}
           </p>
+          <StopRun run={run} />
         </div>
       </Centered>
     )
@@ -102,6 +134,12 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
     notice = (
       <Alert tone="danger" title="This run could not be loaded">
         {loadError}
+      </Alert>
+    )
+  } else if (run?.status === 'failed' && wasStopped(run)) {
+    notice = (
+      <Alert tone="info" title="You stopped the last run">
+        It was stopped before it started, so nothing was changed or spent. Start it again whenever you like.
       </Alert>
     )
   } else if (run?.status === 'failed') {
@@ -129,7 +167,7 @@ export default function EditorMain({ project, targets, file, run, loadError, onS
           <p className="mt-1 text-sm text-slate-600">
             {run ? (
               <span className="inline-flex items-center gap-2">
-                <RunStatusBadge status={run.status} /> Last run {relativeTime(run.created_at)}
+                <RunStatusBadge status={run.status} stopReason={run.stop_reason} /> Last run {relativeTime(run.created_at)}
               </span>
             ) : (
               'Not made accessible yet. Choose an effort, then start.'

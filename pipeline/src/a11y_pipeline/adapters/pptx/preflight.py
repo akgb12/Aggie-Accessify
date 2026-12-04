@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 from a11y_pipeline.bundle.bundle import Bundle
+from a11y_pipeline.bundle.unzip import package_too_large
 
 MAX_SLIDES = 500
 
@@ -89,6 +90,13 @@ def _blocking_problem(deck: Path) -> tuple[str, str] | None:
         return ("not_a_deck", "This file is not a PowerPoint (.pptx) deck.")
     with zipfile.ZipFile(deck) as archive:
         names = set(archive.namelist())
+        too_large = package_too_large(archive)
+    if too_large:
+        return (
+            "deck_too_large",
+            "This deck expands to more than we can open safely. Compress its pictures or "
+            "split it into smaller files, then upload it again.",
+        )
     if "ppt/presentation.xml" not in names:
         return ("not_a_deck", "This file is a zip but not a PowerPoint (.pptx) deck.")
     if any(name.endswith("vbaProject.bin") for name in names):

@@ -118,7 +118,7 @@ def read_page(
             timeout=OCR_TIMEOUT_SECONDS * 3,
         )
     except (subprocess.SubprocessError, OSError):
-        return []
+        return [], []
     if completed.returncode != 0:
         return [], []
     box = page_box_points(source, number)

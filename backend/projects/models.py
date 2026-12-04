@@ -84,9 +84,16 @@ class Run(models.Model):
     # What the run was allowed to spend from its owner's usage limit while it ran
     budget_usd = models.DecimalField(max_digits=12, decimal_places=6, default=0)
     error_message = models.TextField(blank=True)
-    # Which version of the downloads the run holds, and whether it is being brought up to date
+    # Which version of the downloads the run holds, and whether (since when) it is being
+    # brought up to date
     outputs_version = models.PositiveIntegerField(default=0)
     refreshing = models.BooleanField(default=False)
+    refresh_started_at = models.DateTimeField(null=True, blank=True)
+    # Its place in the shared queue: lower for each run its owner already has waiting, so one
+    # person's batch takes turns with everyone else's (see projects.queue)
+    queue_priority = models.SmallIntegerField(default=0)
+    # Asked to stop: a waiting run never starts, a working one finishes with what it has
+    stop_requested = models.BooleanField(default=False)
     # Ask the model again for everything instead of reusing earlier answers
     fresh = models.BooleanField(default=False)
     # The file versions the run started from, by path, and what became of its output
@@ -95,6 +102,10 @@ class Run(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            # Finding a run's place in the queue, and an owner's runs in progress
+            models.Index(fields=["status", "queue_priority", "created_at"], name="run_queue"),
+        ]
 
 
 class FileVersion(models.Model):

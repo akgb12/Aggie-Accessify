@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { uploadEach, ZIP_ALONE, type UploadProgress } from './uploads'
+import { MAX_FILE_BYTES, uploadEach, ZIP_ALONE, type UploadProgress } from './uploads'
 
 function files(...names: string[]): File[] {
   return names.map((name) => new File(['x'], name))
@@ -54,6 +54,18 @@ describe('uploadEach', () => {
     })
 
     await expect(upload).rejects.toThrow(ZIP_ALONE)
+    expect(sent).toEqual([])
+  })
+
+  it('refuses a file over the size limit before sending anything', async () => {
+    const sent: string[] = []
+    const big = new File(['x'], 'lecture.pptx')
+    Object.defineProperty(big, 'size', { value: MAX_FILE_BYTES + 1 })
+    const upload = uploadEach([...files('notes.md'), big], async (file) => {
+      sent.push(file.name)
+    })
+
+    await expect(upload).rejects.toThrow('lecture.pptx is over 100 MB')
     expect(sent).toEqual([])
   })
 })

@@ -15,6 +15,10 @@ x-app: &app
     - path: production.env
       required: false
   restart: unless-stopped
+  # The app needs no special powers: none are kept and none can be gained, so a flaw in a
+  # program reading an uploaded file reaches no further than the app's own user
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
   volumes:
     # Pipeline scratch space and saved model answers, kept across releases
     - app-cache:/app/.cache
@@ -66,8 +70,18 @@ services:
     command: ["python", "backend/manage.py", "db_worker", "--no-reload"]
     environment:
       AWS_S3_ENDPOINT_URL: http://storage:8333
+    # Several workers share the queue, each taking the next waiting run, so one person's
+    # batch does not hold up everyone else (projects/queue.py decides whose turn it is).
+    # Runs mostly wait on the model, so two fit this 2-core server; WORKER_COUNT changes it.
+    deploy:
+      replicas: ${WORKER_COUNT:-2}
     # On a stop the worker finishes the run it is on, then exits; a release waits for it
     stop_grace_period: 30m
+    # A file built to swell when opened stops its worker (which restarts) before it can starve
+    # the database and the site of memory on this 4 GB server. Measured runs peak at 120 to
+    # 360 MB, so this leaves room for large decks with two workers side by side.
+    mem_limit: 1400m
+    pids_limit: 512
 
   storage:
     image: chrislusf/seaweedfs:4.48

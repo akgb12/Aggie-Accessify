@@ -47,8 +47,10 @@ function statusText(run: Run | undefined, file: ProjectFile | undefined): string
 function runStatusText(run: Run | undefined): string {
   if (!run) return 'Not made accessible yet'
   if (run.status === 'succeeded') return `Made accessible ${relativeTime(run.created_at)}`
-  if (run.status === 'queued' || run.status === 'running') return 'Working on it'
-  return run.status === 'failed' ? 'Last run failed' : 'Last run needs files'
+  if (run.status === 'queued') return 'Waiting to start'
+  if (run.status === 'running') return 'Working on it'
+  if (run.status === 'failed') return run.stop_reason === 'stopped' ? 'Last run stopped' : 'Last run failed'
+  return 'Last run needs files'
 }
 
 export default function FileTree({ files, targets, latestByFile, selectedFile, onSelect, onRemove }: Props) {

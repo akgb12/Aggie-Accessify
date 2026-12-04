@@ -271,8 +271,8 @@ def test_usage_adds_up_only_this_accounts_runs(client: Client, user: User) -> No
 def test_writes_need_the_csrf_token_when_signed_in(user: User) -> None:
     strict = Client(enforce_csrf_checks=True)
     strict.force_login(user)
-    assert strict.post("/api/auth/logout").status_code == 200  # no session auth on logout
-    strict.force_login(user)
+    # Another site cannot sign someone out either
+    assert strict.post("/api/auth/logout").status_code == 403
     refused = strict.post(
         "/api/projects", data=json.dumps({"name": "X"}), content_type="application/json"
     )

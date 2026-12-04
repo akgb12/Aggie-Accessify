@@ -20,6 +20,20 @@ import type {
   Usage,
   User,
 } from './types'
+import {
+  OFFLINE,
+  REQUEST_TIMEOUT_MS,
+  RETRY_DELAYS_MS,
+  TIMED_OUT,
+  UPLOAD_TIMEOUT_MS,
+  failureMessage,
+  fetchWithTimeout,
+  isCsrfFailure,
+  messageForStatus,
+  readJson,
+  shouldRetry,
+  wait,
+} from './requests'
 import { uploadEach, type UploadProgress } from './uploads'
 
 const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api'
@@ -41,40 +55,74 @@ export const PROJECTS_CHANGED_EVENT = 'projects:changed'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-async function csrfToken(): Promise<string> {
-  // The session cookie needs a matching token on every write; fetch one if none is set yet
-  let token = readCookie(document.cookie, 'csrftoken')
+async function csrfToken(fresh = false): Promise<string> {
+  // The session cookie needs a matching token on every write; fetch one if none is set yet, or
+  // a new one when the server said the one sent was stale
+  let token = fresh ? null : readCookie(document.cookie, 'csrftoken')
   if (!token) {
-    await fetch(`${BASE_URL}/auth/csrf`, { credentials: 'include' })
+    try {
+      await fetchWithTimeout(`${BASE_URL}/auth/csrf`, { credentials: 'include' }, REQUEST_TIMEOUT_MS)
+    } catch {
+      // The write that needs it reports the failure
+    }
     token = readCookie(document.cookie, 'csrftoken')
   }
   return token ?? ''
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (!SAFE_METHODS.has((init.method ?? 'GET').toUpperCase())) {
-    headers.set('X-CSRFToken', await csrfToken())
-  }
-  const response = await fetch(`${BASE_URL}${path}`, { ...init, headers, credentials: 'include' })
-  if (!response.ok) {
+function unreachable(error: unknown): ApiError {
+  const timedOut = error instanceof DOMException && error.name === 'AbortError'
+  return new ApiError(0, timedOut ? TIMED_OUT : OFFLINE)
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  const safe = SAFE_METHODS.has(method)
+  let freshToken = false
+  for (let attempt = 0; ; attempt += 1) {
+    const headers = new Headers(init.headers)
+    if (!safe) headers.set('X-CSRFToken', await csrfToken(freshToken))
+    const canRetry = safe && attempt < RETRY_DELAYS_MS.length
+    let response: Response
+    try {
+      response = await fetchWithTimeout(
+        `${BASE_URL}${path}`,
+        { ...init, method, headers, credentials: 'include' },
+        timeoutMs,
+      )
+    } catch (error) {
+      if (canRetry) {
+        await wait(RETRY_DELAYS_MS[attempt])
+        continue
+      }
+      throw unreachable(error)
+    }
+    if (response.ok) {
+      if (response.status === 204) return undefined as T
+      const body = await readJson(response)
+      if (body === null) throw new ApiError(response.status, messageForStatus(502))
+      return body as T
+    }
+    if (canRetry && shouldRetry(response.status)) {
+      await wait(RETRY_DELAYS_MS[attempt])
+      continue
+    }
+    const { message, field } = failureMessage(response.status, await readJson(response))
+    // A stale CSRF token is fetched again and the write sent once more
+    if (!safe && !freshToken && isCsrfFailure(response.status, message)) {
+      freshToken = true
+      continue
+    }
     // A 401 on data calls means the session ended; sign-in and register report their own errors
     if (response.status === 401 && !path.startsWith('/auth/')) {
       window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
     }
-    let detail = response.statusText
-    let field: string | null = null
-    try {
-      const body = (await response.json()) as { detail?: string; field?: string | null }
-      if (body.detail) detail = body.detail
-      field = body.field ?? null
-    } catch {
-      // keep the status text when the body is not JSON
-    }
-    throw new ApiError(response.status, detail, field)
+    throw new ApiError(response.status, message, field)
   }
-  if (response.status === 204) return undefined as T
-  return (await response.json()) as T
 }
 
 function json(body: unknown, method = 'POST'): RequestInit {
@@ -90,7 +138,7 @@ export function versionDownloadUrl(projectId: string, versionId: string): string
 }
 
 export function artifactUrl(runId: string, relativePath: string): string {
-  return `${BASE_URL}/runs/${runId}/artifact/${relativePath}`
+  return `${BASE_URL}/runs/${runId}/artifact/${encodePath(relativePath)}`
 }
 
 // Page image URLs from the backend are absolute paths such as /api/runs/<id>/artifact/pages/...
@@ -150,17 +198,18 @@ export const api = {
       (file) => {
         const form = new FormData()
         form.append('files', file)
-        return request<Project>(`/projects/${id}/upload`, { method: 'POST', body: form })
+        return request<Project>(`/projects/${id}/upload`, { method: 'POST', body: form }, UPLOAD_TIMEOUT_MS)
       },
       onProgress,
     ),
   putFile: (id: string, path: string, file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return request<Project>(`/projects/${id}/files/${encodePath(path)}`, {
-      method: 'PUT',
-      body: form,
-    })
+    return request<Project>(
+      `/projects/${id}/files/${encodePath(path)}`,
+      { method: 'PUT', body: form },
+      UPLOAD_TIMEOUT_MS,
+    )
   },
   removeFile: (id: string, path: string) =>
     request<Project>(`/projects/${id}/files/${encodePath(path)}`, { method: 'DELETE' }),
@@ -176,6 +225,8 @@ export const api = {
   createRunsForAll: (id: string, payload: Pick<RunCreate, 'effort' | 'fresh'>) =>
     request<Run[]>(`/projects/${id}/runs/all`, json(payload)),
   getRun: (id: string) => request<Run>(`/runs/${id}`),
+  // A waiting run never starts; a working one finishes with what it has done
+  stopRun: (id: string) => request<Run>(`/runs/${id}/stop`, { method: 'POST' }),
   listVersions: (id: string, path: string) =>
     request<FileVersion[]>(`/projects/${id}/versions?path=${encodeURIComponent(path)}`),
   // Make an earlier version current again; it comes back as the newest version

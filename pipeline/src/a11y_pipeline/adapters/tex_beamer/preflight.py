@@ -416,6 +416,8 @@ class _Scanner:
             return True
         if filename in self.kpse_cache:
             return self.kpse_cache[filename]
+        if filename.startswith("-"):
+            return False
         try:
             completed = subprocess.run(
                 [self.kpsewhich, filename],
