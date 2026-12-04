@@ -60,8 +60,13 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver", *_env_list("DJANGO_ALLO
 
 # Behind the deployment's web server, which ends HTTPS and says so in X-Forwarded-Proto. Only
 # set this where that server is the sole way in, or a client could claim HTTPS itself.
-if _env_bool("DJANGO_BEHIND_PROXY", False):
+BEHIND_PROXY = _env_bool("DJANGO_BEHIND_PROXY", False)
+if BEHIND_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# A secret the Cloudflare Worker sends with every request it passes on (wrangler secret put
+# ORIGIN_KEY). When set, the API refuses requests without it; see config.middleware.
+ORIGIN_KEY = os.getenv("ORIGIN_KEY", "").strip()
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -75,12 +80,17 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "config.middleware.RequestIdMiddleware",
+    "django.middleware.security.SecurityMiddleware",
+    "config.middleware.OriginKeyMiddleware",
+    "config.middleware.ApiPolicyMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "ninja.compatibility.files.fix_request_files_middleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -92,8 +102,16 @@ DATABASES = {
     "default": dj_database_url.config(
         default="postgres://localhost:5432/honors_thesis",
         conn_max_age=60,
+        conn_health_checks=True,
     )
 }
+# A database that cannot be reached fails a request in seconds rather than holding it, and no
+# single query may run long enough to tie up a server process. DB_STATEMENT_TIMEOUT_MS changes
+# the limit; 0 leaves it out, for a database in front of which it is not accepted.
+STATEMENT_TIMEOUT_MS = int(os.getenv("DB_STATEMENT_TIMEOUT_MS", "30000"))
+DATABASES["default"].setdefault("OPTIONS", {})["connect_timeout"] = 5
+if STATEMENT_TIMEOUT_MS:
+    DATABASES["default"]["OPTIONS"]["options"] = f"-c statement_timeout={STATEMENT_TIMEOUT_MS}"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
@@ -138,8 +156,37 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 SESSION_COOKIE_AGE = 14 * 24 * 60 * 60
 SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+# The browser app reads the CSRF cookie to send it back as a header, so it stays readable
+
+# Response headers: no type guessing, no framing, no referrer to other sites, and HTTPS only
+# from the first visit on
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+SECURE_HSTS_SECONDS = 0 if DEBUG else 365 * 24 * 60 * 60
+# What `check --deploy` asks for that is settled elsewhere: Caddy and Cloudflare send plain HTTP
+# on to HTTPS (a redirect here would break the container's own health check), and the site's
+# parent domains are not ours to put under HSTS or on the preload list
+SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W008", "security.W021"]
+
+# The editor saves pages of up to 5 MB as JSON; anything larger is refused before it is read
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+# The app sends one file per upload; a request carrying many is refused before it is read
+DATA_UPLOAD_MAX_NUMBER_FILES = 20
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
+
+# Sign-in limits are counted here, in the database, so every server process sees the same
+# counts (the table is made by accounts' migration 0005)
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
+    }
+}
 
 TASKS = {
     "default": {

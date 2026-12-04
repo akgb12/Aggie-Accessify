@@ -11,6 +11,9 @@ DATABASES = {
     ),
 }
 
+# Sign-in limits counted in memory, so tests can clear them without a database
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
 TASKS = {
     "default": {
         "BACKEND": "django.tasks.backends.immediate.ImmediateBackend",
