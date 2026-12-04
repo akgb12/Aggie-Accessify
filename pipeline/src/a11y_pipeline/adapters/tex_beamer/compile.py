@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -7,6 +8,20 @@ from pathlib import Path
 import pikepdf
 
 MAX_RECORDED_ERRORS = 200
+# An uploaded project is untrusted. TeX may only read and write inside the project folder and
+# never run programs; the variables override texmf.cnf for pdfLaTeX, BibTeX and makeindex alike
+SANDBOXED_TEX = {"shell_escape": "f", "openin_any": "p", "openout_any": "p"}
+# Nothing secret is handed to TeX at all, in case a way out of that sandbox is ever found
+SECRET_SETTINGS = ("KEY", "SECRET", "PASSWORD", "TOKEN", "DATABASE_URL")
+
+
+def _tex_environment() -> dict[str, str]:
+    kept = {
+        name: value
+        for name, value in os.environ.items()
+        if not any(word in name.upper() for word in SECRET_SETTINGS)
+    }
+    return {**kept, **SANDBOXED_TEX}
 
 
 @dataclass(frozen=True)
@@ -72,7 +87,8 @@ def compile_project(
     main_path = root / main_file
     if not main_path.is_file():
         raise FileNotFoundError(f"Main TeX file does not exist: {main_file}")
-    command = ["latexmk", "-pdf", "-interaction=nonstopmode"]
+    # -norc: a latexmkrc in the upload is Perl that latexmk would run
+    command = ["latexmk", "-norc", "-pdf", "-interaction=nonstopmode"]
     command.append("-halt-on-error" if strict else "-f")
     command.extend(["-file-line-error", main_file])
     output_path = root / "latexmk_output.log"
@@ -80,6 +96,7 @@ def compile_project(
         completed = subprocess.run(
             command,
             cwd=root,
+            env=_tex_environment(),
             capture_output=True,
             check=False,
             text=True,
