@@ -20,11 +20,11 @@ def _run(user: User, **fields: object) -> Run:
 
 
 @pytest.mark.django_db
-def test_every_account_starts_with_a_twenty_dollar_limit(client: Client, user: User) -> None:
+def test_every_account_starts_with_a_fifteen_dollar_limit(client: Client, user: User) -> None:
     usage = client.get("/api/auth/usage").json()
-    assert usage["limit_usd"] == 20.0
+    assert usage["limit_usd"] == 15.0
     assert usage["spent_usd"] == 0.0
-    assert usage["remaining_usd"] == 20.0
+    assert usage["remaining_usd"] == 15.0
 
 
 @pytest.mark.django_db
@@ -34,26 +34,26 @@ def test_spend_survives_deleting_the_project(client: Client, user: User) -> None
     run.project.delete()
     usage = client.get("/api/auth/usage").json()
     assert usage["spent_usd"] == 1.25
-    assert usage["remaining_usd"] == 18.75
+    assert usage["remaining_usd"] == 13.75
     assert usage["cost_usd"] == 0.0
 
 
 @pytest.mark.django_db
 def test_no_run_starts_once_the_limit_is_reached(client: Client, user: User) -> None:
-    User.objects.filter(pk=user.pk).update(spent_usd=Decimal("20"))
+    User.objects.filter(pk=user.pk).update(spent_usd=Decimal("15"))
     project = Project.objects.create(owner=user, name="Lecture")
     for path in (f"/api/projects/{project.id}/runs", f"/api/projects/{project.id}/runs/all"):
         response = client.post(
             path, data=json.dumps({"effort": "low"}), content_type="application/json"
         )
         assert response.status_code == 403
-        assert "$20.00 lifetime usage limit" in response.json()["detail"]
+        assert "$15.00 lifetime usage limit" in response.json()["detail"]
     assert not Run.objects.exists()
 
 
 @pytest.mark.django_db
 def test_a_starting_run_gets_only_what_is_left(user: User) -> None:
-    User.objects.filter(pk=user.pk).update(spent_usd=Decimal("19.40"))
+    User.objects.filter(pk=user.pk).update(spent_usd=Decimal("14.40"))
     run = _run(user)
     granted = reserve_run_budget(run, Decimal("3.00"))
     assert granted == Decimal("0.60")
@@ -74,13 +74,13 @@ def test_a_run_left_running_long_ago_holds_nothing_back(user: User) -> None:
         budget_usd=Decimal("3"),
         started_at=timezone.now() - timedelta(hours=5),
     )
-    assert remaining_usd(user) == Decimal("20")
+    assert remaining_usd(user) == Decimal("15")
 
 
 @pytest.mark.django_db
 def test_the_worker_refuses_a_queued_run_after_the_limit(user: User) -> None:
     run = _run(user)
-    User.objects.filter(pk=user.pk).update(spent_usd=Decimal("20"))
+    User.objects.filter(pk=user.pk).update(spent_usd=Decimal("15"))
     tasks.run_pipeline_task.call(str(run.id))
     run.refresh_from_db()
     assert run.status == Run.Status.FAILED

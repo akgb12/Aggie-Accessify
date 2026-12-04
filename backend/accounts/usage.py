@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 
-from accounts.models import User
+from accounts.models import KeyBudget, User
 from projects.models import Run
 
 # A running run holds back what it may spend, so runs at the same time cannot pass the limit
@@ -55,7 +55,11 @@ def reserve_run_budget(run: Run, effort_cap: Decimal) -> Decimal | None:
 
 
 def charge_run(run: Run) -> None:
-    # Add what a finished run cost to its owner's spend
-    if run.project.owner_id is None or run.cost_usd <= 0:
+    # Add what a finished run cost to the key's spend and to its owner's
+    if run.cost_usd <= 0:
+        return
+    KeyBudget.load()
+    KeyBudget.objects.filter(pk=1).update(spent_usd=F("spent_usd") + run.cost_usd)
+    if run.project.owner_id is None:
         return
     User.objects.filter(pk=run.project.owner_id).update(spent_usd=F("spent_usd") + run.cost_usd)
