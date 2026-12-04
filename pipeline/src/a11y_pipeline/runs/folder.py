@@ -454,12 +454,16 @@ def _pdf_text_similarity(original_pdf: Path, tagged_pdf: Path) -> float:
 
 def _extract_pdf_text(path: Path) -> str:
     # Extract normalized page text with poppler
-    completed = subprocess.run(
-        ["pdftotext", "-layout", str(path), "-"],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+    try:
+        completed = subprocess.run(
+            ["pdftotext", "-layout", str(path), "-"],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("pdftotext took too long") from error
     if completed.returncode != 0:
         detail = completed.stderr.strip() or "pdftotext failed"
         raise RuntimeError(detail)

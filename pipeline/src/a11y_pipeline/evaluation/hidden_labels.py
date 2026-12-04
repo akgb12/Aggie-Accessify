@@ -48,21 +48,25 @@ def extract_word_boxes(pdf_path: Path, page: int) -> list[WordBox]:
     # Extract one page of Poppler word boxes
     if page < 1:
         raise ValueError("Page must be positive")
-    completed = subprocess.run(
-        [
-            "pdftotext",
-            "-f",
-            str(page),
-            "-l",
-            str(page),
-            "-bbox",
-            str(pdf_path),
-            "-",
-        ],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+    try:
+        completed = subprocess.run(
+            [
+                "pdftotext",
+                "-f",
+                str(page),
+                "-l",
+                str(page),
+                "-bbox",
+                str(pdf_path),
+                "-",
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise HiddenLabelError("pdftotext took too long") from error
     if completed.returncode != 0:
         detail = completed.stderr.strip() or completed.stdout.strip()
         raise HiddenLabelError(f"pdftotext failed: {detail}")

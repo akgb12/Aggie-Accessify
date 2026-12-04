@@ -6,6 +6,7 @@ from lxml import etree
 from a11y_pipeline.adapters.docx.ooxml import DOCUMENT_PART
 from a11y_pipeline.adapters.pptx.preflight import PptxPreflightIssue, PptxPreflightResult
 from a11y_pipeline.bundle.bundle import Bundle
+from a11y_pipeline.bundle.unzip import package_too_large
 
 # The same result shape as a deck's preflight, so the rest of the run treats both alike
 DocxPreflightIssue = PptxPreflightIssue
@@ -47,6 +48,13 @@ def _blocking_problem(document: Path) -> tuple[str, str] | None:
         return ("not_a_document", "This file is not a Word (.docx) document.")
     with zipfile.ZipFile(document) as archive:
         names = set(archive.namelist())
+        too_large = package_too_large(archive)
+    if too_large:
+        return (
+            "document_too_large",
+            "This document expands to more than we can open safely. Compress its pictures or "
+            "split it into smaller files, then upload it again.",
+        )
     if DOCUMENT_PART not in names:
         return ("not_a_document", "This file is a zip but not a Word (.docx) document.")
     if any(name.endswith("vbaProject.bin") for name in names):

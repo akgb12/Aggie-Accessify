@@ -4,6 +4,10 @@ from pathlib import Path
 
 import pikepdf
 
+# A hostile or enormous PDF must not hold the worker forever
+RENDER_ALL_TIMEOUT_SECONDS = 600
+RENDER_PAGE_TIMEOUT_SECONDS = 120
+
 
 class RenderError(RuntimeError):
     pass
@@ -20,12 +24,16 @@ def render_pages(
         raise ValueError("Render DPI must be positive")
     output_dir.mkdir(parents=True, exist_ok=True)
     output_prefix = output_dir / prefix
-    completed = subprocess.run(
-        ["pdftoppm", "-r", str(dpi), "-png", str(pdf_path), str(output_prefix)],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+    try:
+        completed = subprocess.run(
+            ["pdftoppm", "-r", str(dpi), "-png", str(pdf_path), str(output_prefix)],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=RENDER_ALL_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RenderError("pdftoppm took too long") from error
     if completed.returncode != 0:
         detail = completed.stderr.strip() or completed.stdout.strip()
         raise RenderError(f"pdftoppm failed: {detail}")
@@ -49,24 +57,28 @@ def render_page(
         raise ValueError("Page and DPI must be positive")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     prefix = output_path.with_suffix("")
-    completed = subprocess.run(
-        [
-            "pdftoppm",
-            "-f",
-            str(page),
-            "-l",
-            str(page),
-            "-singlefile",
-            "-r",
-            str(dpi),
-            "-png",
-            str(pdf_path),
-            str(prefix),
-        ],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+    try:
+        completed = subprocess.run(
+            [
+                "pdftoppm",
+                "-f",
+                str(page),
+                "-l",
+                str(page),
+                "-singlefile",
+                "-r",
+                str(dpi),
+                "-png",
+                str(pdf_path),
+                str(prefix),
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=RENDER_PAGE_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RenderError(f"pdftoppm took too long on page {page}") from error
     if completed.returncode != 0:
         detail = completed.stderr.strip() or completed.stdout.strip()
         raise RenderError(f"pdftoppm failed: {detail}")
