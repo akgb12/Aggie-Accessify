@@ -6,6 +6,8 @@ import { isFinished } from './status'
 import type { Review, Run } from './types'
 
 const POLL_MS = 2000
+// A waiting run's place changes slowly, so it is checked less often
+const WAITING_POLL_MS = 5000
 // After a failed check the pause doubles up to this, so a server that is down is not flooded
 export const MAX_POLL_MS = 30_000
 
@@ -65,7 +67,7 @@ export function useRun(runId: string | null, onFinished?: () => void): RunState 
         if (isFinished(run.status) && !updating) {
           done = true
           finished.current?.()
-        } else schedule(POLL_MS)
+        } else schedule(run.status === 'queued' ? WAITING_POLL_MS : POLL_MS)
       } catch (e) {
         if (cancelled) return
         setState((current) => ({ ...current, runId, error: errorMessage(e) }))

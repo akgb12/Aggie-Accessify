@@ -225,6 +225,8 @@ export const api = {
   createRunsForAll: (id: string, payload: Pick<RunCreate, 'effort' | 'fresh'>) =>
     request<Run[]>(`/projects/${id}/runs/all`, json(payload)),
   getRun: (id: string) => request<Run>(`/runs/${id}`),
+  // A waiting run never starts; a working one finishes with what it has done
+  stopRun: (id: string) => request<Run>(`/runs/${id}/stop`, { method: 'POST' }),
   listVersions: (id: string, path: string) =>
     request<FileVersion[]>(`/projects/${id}/versions?path=${encodeURIComponent(path)}`),
   // Make an earlier version current again; it comes back as the newest version

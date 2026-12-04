@@ -56,7 +56,7 @@ export default function TranslateMenu({ projectId, file, runs, version, onStarte
                     className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100"
                   >
                     <span className="flex items-center gap-2">
-                      <RunStatusBadge status={run.status} />
+                      <RunStatusBadge status={run.status} stopReason={run.stop_reason} />
                       <span className="capitalize text-slate-700">{run.effort}</span>
                     </span>
                     <span className="text-slate-600">

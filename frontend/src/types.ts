@@ -199,6 +199,9 @@ export interface Run {
   output_tokens: number
   cost_usd: string
   error_message: string
+  // How many waiting runs, anyone's, start before this one; null once it has started
+  queue_position: number | null
+  stop_requested: boolean
   input_version: number | null
   output_version: number | null
   version_outcome: VersionOutcome

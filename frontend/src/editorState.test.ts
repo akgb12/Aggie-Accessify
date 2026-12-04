@@ -20,6 +20,8 @@ const run = (file: string, created: string): Run => ({
   input_tokens: 0,
   output_tokens: 0,
   cost_usd: '0',
+  queue_position: null,
+  stop_requested: false,
   error_message: '',
   input_version: null,
   output_version: null,
