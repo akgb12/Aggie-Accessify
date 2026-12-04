@@ -9,7 +9,7 @@ import {
   watchSystemLook,
 } from './appearance'
 import { AuthContext } from './authContext'
-import type { Preferences, Registration, User } from './types'
+import type { PasswordReset, Preferences, Registration, User } from './types'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -49,6 +49,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(async (body: Registration) => {
     setUser(await api.register(body))
   }, [])
+  const resetPassword = useCallback(async (body: PasswordReset) => {
+    setUser(await api.resetPassword(body))
+  }, [])
   const signOut = useCallback(async () => {
     try {
       await api.logout()
@@ -65,8 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearUser = useCallback(() => setUser(null), [])
 
   const value = useMemo(
-    () => ({ user, loading, signIn, register, signOut, updateProfile, clearUser }),
-    [user, loading, signIn, register, signOut, updateProfile, clearUser],
+    () => ({ user, loading, signIn, register, resetPassword, signOut, updateProfile, clearUser }),
+    [user, loading, signIn, register, resetPassword, signOut, updateProfile, clearUser],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

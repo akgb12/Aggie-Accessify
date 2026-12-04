@@ -1,11 +1,19 @@
 import { readCookie } from './account'
 import type {
+  AccessCode,
+  AccountRequest,
+  AdminOverview,
+  AdminUser,
   FileVersion,
+  PasswordReset,
   Preferences,
   Preflight,
   Project,
   Registration,
+  RegistrationDetails,
+  ResetCode,
   Review,
+  Role,
   Run,
   RunCreate,
   SourceText,
@@ -18,10 +26,13 @@ const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:
 
 export class ApiError extends Error {
   status: number
+  // The form field the problem is about, when the server names one
+  field: string | null
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, field: string | null = null) {
     super(message)
     this.status = status
+    this.field = field
   }
 }
 
@@ -52,13 +63,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
     }
     let detail = response.statusText
+    let field: string | null = null
     try {
-      const body = (await response.json()) as { detail?: string }
+      const body = (await response.json()) as { detail?: string; field?: string | null }
       if (body.detail) detail = body.detail
+      field = body.field ?? null
     } catch {
       // keep the status text when the body is not JSON
     }
-    throw new ApiError(response.status, detail)
+    throw new ApiError(response.status, detail, field)
   }
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
@@ -95,7 +108,13 @@ export const api = {
   me: () => request<User>('/auth/me'),
   login: (username: string, password: string) =>
     request<User>('/auth/login', json({ username, password })),
+  // Sign-up checks the details first, then asks for the access code
+  checkRegistration: (body: RegistrationDetails) =>
+    request<{ detail: string }>('/auth/register/check', json(body)),
   register: (body: Registration) => request<User>('/auth/register', json(body)),
+  requestPasswordReset: (username: string) =>
+    request<{ detail: string }>('/auth/password-reset/request', json({ username })),
+  resetPassword: (body: PasswordReset) => request<User>('/auth/password-reset', json(body)),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   updateProfile: (patch: {
     first_name?: string
@@ -108,6 +127,10 @@ export const api = {
       json({ current_password, new_password, confirm_password }),
     ),
   usage: () => request<Usage>('/auth/usage'),
+  requestUsage: (amount_usd: number) =>
+    request<{ detail: string }>('/auth/usage-request', json({ amount_usd: amount_usd.toFixed(2) })),
+  withdrawUsageRequest: () =>
+    request<{ detail: string }>('/auth/usage-request', { method: 'DELETE' }),
   deleteAllProjects: async () => {
     const result = await request<{ detail: string }>('/auth/projects', { method: 'DELETE' })
     window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT))
@@ -167,4 +190,25 @@ export const api = {
       `/projects/${id}/source`,
       json({ path, text, base_version_id: baseVersionId }, 'PUT'),
     ),
+}
+
+// For admins only; the server refuses everyone else
+export const adminApi = {
+  overview: () => request<AdminOverview>('/admin/overview'),
+  setBudget: (budget_usd: number) =>
+    request<AdminOverview>('/admin/budget', json({ budget_usd: budget_usd.toFixed(2) }, 'PUT')),
+  users: () => request<AdminUser[]>('/admin/users'),
+  setRole: (id: number, role: Role) =>
+    request<AdminUser>(`/admin/users/${id}`, json({ role }, 'PATCH')),
+  addUsage: (id: number, add_usd: number) =>
+    request<{ detail: string }>(`/admin/users/${id}/usage`, json({ add_usd: add_usd.toFixed(2) })),
+  makeResetCode: (id: number) =>
+    request<ResetCode>(`/admin/users/${id}/reset-code`, { method: 'POST' }),
+  accessCodes: () => request<AccessCode[]>('/admin/access-codes'),
+  makeAccessCode: () => request<AccessCode>('/admin/access-codes', { method: 'POST' }),
+  requests: () => request<AccountRequest[]>('/admin/requests'),
+  approveUsage: (id: number, add_usd: number) =>
+    request<{ detail: string }>(`/admin/requests/${id}/approve`, json({ add_usd: add_usd.toFixed(2) })),
+  dismissRequest: (id: number) =>
+    request<{ detail: string }>(`/admin/requests/${id}`, { method: 'DELETE' }),
 }
