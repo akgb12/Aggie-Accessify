@@ -23,7 +23,12 @@ export default function Modal({
   useEffect(() => {
     const element = dialog.current
     const opener = document.activeElement as HTMLElement | null
-    if (element && !element.open) element.showModal()
+    if (element && !element.open) {
+      element.showModal()
+      // The browser focuses the first button, the close button; a dialog that asks for
+      // something starts in its first field instead
+      element.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select')?.focus()
+    }
     return () => opener?.focus?.()
   }, [])
 
