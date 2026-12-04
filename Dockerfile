@@ -44,11 +44,13 @@ RUN useradd --create-home --uid 10001 app \
     && chown -R app:app /app/.cache /app/runs
 USER app
 # Two processes with four threads each: requests mostly wait on the database and storage, and
-# the heavy work runs in the worker, not here. A server can change it in production.env.
+# the heavy work runs in the worker, not here. Oversized request lines and headers are refused,
+# each process is replaced after a couple of thousand requests so no slow leak builds up, and a
+# stop lets requests in flight finish. A server can change it in production.env.
 ENV HOME=/home/app \
     DJANGO_DEBUG=false \
     MODEL_PROVIDER=fake \
-    GUNICORN_CMD_ARGS="--workers 2 --threads 4 --timeout 120 --access-logfile -"
+    GUNICORN_CMD_ARGS="--workers 2 --threads 4 --timeout 120 --graceful-timeout 30 --max-requests 2000 --max-requests-jitter 200 --limit-request-line 8190 --limit-request-fields 100 --limit-request-field_size 8190 --access-logfile -"
 EXPOSE 8000
 CMD ["gunicorn", "config.wsgi:application", "--chdir", "backend", "--bind", "0.0.0.0:8000"]
 
