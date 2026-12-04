@@ -4,7 +4,7 @@ import pytest
 from django.core.cache import cache
 from django.test import Client
 
-from accounts.models import User
+from accounts.models import AccessCode, User
 from projects.models import Project, Run
 
 GOOD_PASSWORD = "maroon-and-white-2026"
@@ -21,14 +21,20 @@ def _post(client: Client, path: str, body: dict[str, object]):
 
 
 def _register_body(**overrides: object) -> dict[str, object]:
+    # Sign-up details with a fresh access code, as an admin would hand out
     body: dict[str, object] = {
         "username": "jdoe",
+        "email": "jdoe@tamu.edu",
         "first_name": "Jane",
         "last_name": "Doe",
         "password": GOOD_PASSWORD,
         "confirm_password": GOOD_PASSWORD,
     }
     body.update(overrides)
+    if "access_code" not in body:
+        body["access_code"] = AccessCode.objects.create(
+            code=f"TEST-{AccessCode.objects.count():04d}-CODE"
+        ).code
     return body
 
 
@@ -58,7 +64,7 @@ def test_register_creates_a_signed_in_account() -> None:
         ({"password": "password123", "confirm_password": "password123"}, "common"),
         ({"username": "j"}, "TAMU username"),
         ({"username": "has space"}, "TAMU username"),
-        ({"first_name": "   "}, "first and last name"),
+        ({"first_name": "   "}, "first name"),
     ],
 )
 def test_register_rejects_bad_input(overrides: dict[str, object], fragment: str) -> None:
@@ -71,7 +77,9 @@ def test_register_rejects_bad_input(overrides: dict[str, object], fragment: str)
 @pytest.mark.django_db
 def test_register_refuses_a_taken_username_in_any_case() -> None:
     _post(Client(), "/api/auth/register", _register_body())
-    response = _post(Client(), "/api/auth/register", _register_body(username="JDOE"))
+    response = _post(
+        Client(), "/api/auth/register", _register_body(username="JDOE", email="other@tamu.edu")
+    )
     assert response.status_code == 409
 
 

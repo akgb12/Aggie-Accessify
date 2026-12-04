@@ -30,6 +30,36 @@ export function passwordProblem(password: string, confirm: string): string | nul
   return null
 }
 
+// Texas A&M addresses only: tamu.edu itself or one of its subdomains, as the server checks
+export function emailProblem(email: string): string | null {
+  const typed = email.trim().toLowerCase()
+  if (!/^[^@\s]+@([a-z0-9-]+\.)+[a-z]{2,}$/.test(typed)) {
+    return 'Enter your email address, such as netid@tamu.edu.'
+  }
+  const domain = typed.split('@')[1]
+  if (domain !== 'tamu.edu' && !domain.endsWith('.tamu.edu')) {
+    return 'Use your Texas A&M email address, one that ends in tamu.edu.'
+  }
+  return null
+}
+
+// A dollar amount typed into a field, or null when it is not a positive amount with at most cents
+export function parseDollars(typed: string): number | null {
+  const cleaned = typed.trim().replace(/^\$/, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null
+  const value = Number(cleaned)
+  return value > 0 ? value : null
+}
+
+// What an account's balance becomes when an admin adds to its limit
+export function balanceAfter(
+  account: { limit_usd: number; remaining_usd: number },
+  add: number | null,
+): { limit: number; remaining: number } {
+  const extra = add ?? 0
+  return { limit: account.limit_usd + extra, remaining: account.remaining_usd + extra }
+}
+
 export function usernameProblem(username: string): string | null {
   return /^[a-z0-9][a-z0-9._-]{2,31}$/i.test(username.trim())
     ? null

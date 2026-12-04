@@ -12,21 +12,88 @@ export interface Preferences extends Appearance {
   show_demo_options: boolean
 }
 
+export type Role = 'user' | 'admin'
+
 export interface User {
   id: number
   username: string
+  // Accounts made before sign-up asked for an email have none
+  email: string | null
   first_name: string
   last_name: string
+  role: Role
   preferences: Preferences
   created_at: string
 }
 
-export interface Registration {
+// Everything sign-up asks for before the access code
+export interface RegistrationDetails {
   username: string
+  email: string
   first_name: string
   last_name: string
   password: string
   confirm_password: string
+}
+
+export interface Registration extends RegistrationDetails {
+  access_code: string
+}
+
+export interface PasswordReset {
+  username: string
+  code: string
+  new_password: string
+  confirm_password: string
+}
+
+export interface AdminOverview {
+  // What the shared model key holds, what runs have cost, what is left on it, and what the
+  // accounts could still spend between them
+  budget_usd: number
+  spent_usd: number
+  left_usd: number
+  allowances_left_usd: number
+  accounts: number
+  admins: number
+  open_requests: number
+  active_codes: number
+}
+
+export interface AdminUser {
+  id: number
+  username: string
+  email: string | null
+  first_name: string
+  last_name: string
+  role: Role
+  limit_usd: number
+  spent_usd: number
+  remaining_usd: number
+  created_at: string
+  last_login: string | null
+}
+
+export interface AccessCode {
+  id: number
+  code: string
+  created_at: string
+  expires_at: string
+  created_by: string | null
+}
+
+export interface ResetCode {
+  code: string
+  expires_at: string
+  detail: string
+}
+
+export interface AccountRequest {
+  id: number
+  kind: 'usage' | 'password_reset'
+  amount_usd: number | null
+  created_at: string
+  user: AdminUser
 }
 
 export interface Usage {
@@ -41,6 +108,9 @@ export interface Usage {
   limit_usd: number
   spent_usd: number
   remaining_usd: number
+  // An open request for more usage, if there is one
+  requested_usd: number | null
+  requested_at: string | null
 }
 
 export interface ProjectFile {

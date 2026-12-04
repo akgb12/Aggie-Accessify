@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { formatUsd, initials, limitUsedPercent, passwordProblem, readCookie, usernameProblem } from './account'
+import {
+  balanceAfter,
+  emailProblem,
+  formatUsd,
+  initials,
+  limitUsedPercent,
+  parseDollars,
+  passwordProblem,
+  readCookie,
+  usernameProblem,
+} from './account'
 
 describe('readCookie', () => {
   it('finds one cookie among several', () => {
@@ -57,5 +67,34 @@ describe('limitUsedPercent', () => {
   it('stays between 0 and 100', () => {
     expect(limitUsedPercent(20, 25)).toBe(0)
     expect(limitUsedPercent(0, 0)).toBe(100)
+  })
+})
+
+describe('emailProblem', () => {
+  it('takes tamu.edu and its subdomains, and nothing else', () => {
+    expect(emailProblem('netid@tamu.edu')).toBeNull()
+    expect(emailProblem(' NetID@Email.TAMU.edu ')).toBeNull()
+    expect(emailProblem('netid@gmail.com')).toMatch(/tamu\.edu/)
+    expect(emailProblem('netid@tamu.edu.example.com')).toMatch(/tamu\.edu/)
+    expect(emailProblem('netid@nottamu.edu')).toMatch(/tamu\.edu/)
+    expect(emailProblem('netid')).toMatch(/Enter your email/)
+  })
+})
+
+describe('parseDollars', () => {
+  it('reads positive amounts with at most cents', () => {
+    expect(parseDollars('10')).toBe(10)
+    expect(parseDollars(' $12.50 ')).toBe(12.5)
+    expect(parseDollars('0')).toBeNull()
+    expect(parseDollars('1.999')).toBeNull()
+    expect(parseDollars('-5')).toBeNull()
+    expect(parseDollars('ten')).toBeNull()
+  })
+})
+
+describe('balanceAfter', () => {
+  it('adds the amount to both the limit and what is left', () => {
+    expect(balanceAfter({ limit_usd: 15, remaining_usd: 3.2 }, 10)).toEqual({ limit: 25, remaining: 13.2 })
+    expect(balanceAfter({ limit_usd: 15, remaining_usd: 3.2 }, null)).toEqual({ limit: 15, remaining: 3.2 })
   })
 })
